@@ -69,37 +69,103 @@ function seekTo(video, t) {
   });
 }
 
-// Walk through the video frame by frame and capture the dancer's pose.
-// Returns { fps, aspect, frames: [Float32Array(33*3) | null] } (x,y in 0..1, z, vis)
-export async function capturePoses(video, { fps = 20, kind = 'full', onProgress, onFrame } = {}) {
+function toArrays(res) {
+  const pack = (p) => {
+    if (!p) return null;
+    const a = new Float32Array(N_LM * 4);
+    for (let k = 0; k < N_LM; k++) {
+      a[k * 4] = p[k].x; a[k * 4 + 1] = p[k].y; a[k * 4 + 2] = p[k].z;
+      a[k * 4 + 3] = p[k].visibility ?? 1;
+    }
+    return a;
+  };
+  return { img: pack(res?.landmarks?.[0]), world: pack(res?.worldLandmarks?.[0]) };
+}
+
+// FAST: play the video (slowed down) and analyse every frame as it is shown.
+// Needs the video to be visible on screen. Returns null if the browser can't do it.
+async function captureByPlaying(video, lm, fps, n, onTick) {
+  if (!video.requestVideoFrameCallback) return null;
+  const dur = video.duration;
+  const samples = [];
+  video.pause();
+  video.muted = true;
+  await seekTo(video, 0);
+  video.playbackRate = fps > 24 ? 0.5 : 0.75;
+  await new Promise((resolve) => {
+    let done = false, lastSeen = performance.now();
+    const finish = () => { if (!done) { done = true; clearInterval(dog); video.pause(); resolve(); } };
+    const onVF = (now, meta) => {
+      if (done) return;
+      lastSeen = performance.now();
+      lastTs += 34; // MediaPipe needs ever-increasing timestamps
+      let res = null;
+      try { res = lm.detectForVideo(video, lastTs); } catch (e) { console.warn(e); }
+      const smp = { t: meta.mediaTime, ...toArrays(res) };
+      samples.push(smp);
+      onTick?.(Math.min(1, smp.t / dur), smp.img);
+      if (video.ended || smp.t >= dur - 0.04) return finish();
+      video.requestVideoFrameCallback(onVF);
+    };
+    // if frames stop arriving (tab hidden etc.), give up and use the slow method
+    const dog = setInterval(() => { if (performance.now() - lastSeen > 2500) finish(); }, 500);
+    video.requestVideoFrameCallback(onVF);
+    video.addEventListener('ended', finish, { once: true });
+    video.play().catch(finish);
+  });
+  video.playbackRate = 1;
+  if (samples.length < n * 0.35) return null; // too few frames: not reliable
+  samples.sort((x, y) => x.t - y.t);
+  const frames = new Array(n).fill(null), world = new Array(n).fill(null);
+  let j = 0;
+  for (let i = 0; i < n; i++) {
+    const t = i / fps;
+    while (j + 1 < samples.length && Math.abs(samples[j + 1].t - t) <= Math.abs(samples[j].t - t)) j++;
+    if (Math.abs(samples[j].t - t) <= 1.5 / fps) { frames[i] = samples[j].img; world[i] = samples[j].world; }
+  }
+  return { frames, world };
+}
+
+// Capture the pose in every frame of the video.
+// Returns { fps, aspect, frames, world, duration }
+//   frames: [Float32Array(33*4) | null]  image coords (x,y in 0..1, z, visibility)
+//   world:  [Float32Array(33*4) | null]  real 3D coords in metres, hips at origin
+export async function capturePoses(video, { fps = 20, kind = 'full', onProgress, onFrame, label = 'Capturing moves', fast = false } = {}) {
   onProgress?.(0, 'Loading the AI body tracker…');
   const lm = await getLandmarker(kind);
   const dur = video.duration;
   const n = Math.max(1, Math.floor(dur * fps));
-  const frames = new Array(n).fill(null);
-  video.pause();
-  for (let i = 0; i < n; i++) {
-    await seekTo(video, Math.min(dur - 0.001, i / fps));
-    lastTs += Math.round(1000 / fps); // MediaPipe needs ever-increasing timestamps
-    let res;
-    try { res = lm.detectForVideo(video, lastTs); } catch (e) { console.warn(e); res = null; }
-    const p = res?.landmarks?.[0];
-    if (p) {
-      const a = new Float32Array(N_LM * 4);
-      for (let k = 0; k < N_LM; k++) {
-        a[k * 4] = p[k].x; a[k * 4 + 1] = p[k].y; a[k * 4 + 2] = p[k].z;
-        a[k * 4 + 3] = p[k].visibility ?? 1;
+  const aspect = video.videoWidth / video.videoHeight;
+  let frames = null, world = null;
+  if (fast) {
+    let k = 0;
+    const got = await captureByPlaying(video, lm, fps, n, (f, img) => {
+      if (k++ % 3 === 0) { onProgress?.(f, `${label}… ${Math.round(100 * f)}%`); onFrame?.(img, aspect); }
+    });
+    if (got) ({ frames, world } = got);
+  }
+  if (!frames) {
+    // SLOW but always works: jump to each frame
+    frames = new Array(n).fill(null);
+    world = new Array(n).fill(null);
+    video.pause();
+    for (let i = 0; i < n; i++) {
+      await seekTo(video, Math.min(dur - 0.001, i / fps));
+      lastTs += Math.round(1000 / fps);
+      let res = null;
+      try { res = lm.detectForVideo(video, lastTs); } catch (e) { console.warn(e); }
+      const r = toArrays(res);
+      frames[i] = r.img; world[i] = r.world;
+      if (i % 3 === 0) {
+        onProgress?.(i / n, `${label}… ${Math.round((100 * i) / n)}%`);
+        onFrame?.(frames[i], aspect);
       }
-      frames[i] = a;
-    }
-    if (i % 3 === 0) {
-      onProgress?.(i / n, `Capturing moves… ${Math.round((100 * i) / n)}%`);
-      onFrame?.(frames[i], video.videoWidth / video.videoHeight);
     }
   }
   fillAndSmooth(frames);
+  fillAndSmooth(world);
   onProgress?.(1, 'Done');
-  return { fps, aspect: video.videoWidth / video.videoHeight, frames };
+  return { fps, aspect, frames, world, duration: dur };
 }
 
 // Fill short gaps (≤0.5 s) and smooth jitter with a small Gaussian.

@@ -162,3 +162,11 @@ h1 em { color: var(--accent); font-style: normal; }
 .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 .note .err { color: #ff9b9b; margin-bottom: 6px; font-weight: 600; }
 .note .fine { margin-top: 8px; }
+
+/* Reform header */
+.logo { text-decoration: none; color: inherit; }
+.logo .by { font-size: 12px; font-weight: 600; color: var(--dim); margin-left: 4px; }
+.nav { display: flex; gap: 4px; background: var(--card); padding: 3px; border-radius: 12px; margin-left: auto; margin-right: 8px; }
+.nav a { text-decoration: none; padding: 6px 11px; border-radius: 9px; color: var(--dim); font-weight: 600; font-size: 13.5px; }
+.nav a.on { background: var(--card2); color: var(--text); box-shadow: inset 0 0 0 1px var(--line); }
+@media (max-width: 520px) { .logo .by { display: none; } }

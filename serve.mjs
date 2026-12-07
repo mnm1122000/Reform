@@ -1,4 +1,4 @@
-// 8Count local server + LINK HELPER (no installs needed besides yt-dlp):
+// Reform local server + LINK HELPER (no installs needed besides yt-dlp):
 //   node serve.mjs   ->  http://localhost:5177
 // The link helper lets you paste TikTok / Instagram / YouTube links. It uses
 // yt-dlp on YOUR computer to fetch the clip, sends it to the app, then deletes it.
@@ -124,7 +124,7 @@ http.createServer((req, res) => {
     res.end(data);
   });
 }).listen(port, '0.0.0.0', () => {
-  console.log(`\n  8Count is running:  http://localhost:${port}`);
+  console.log(`\n  Reform is running:  http://localhost:${port}`);
   for (const ifs of Object.values(os.networkInterfaces())) {
     for (const i of ifs) if (i.family === 'IPv4' && !i.internal) console.log(`  On your phone (same Wi-Fi):  http://${i.address}:${port}`);
   }

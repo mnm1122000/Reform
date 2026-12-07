@@ -3,4 +3,5 @@
 *.mov
 *.mkv
 *.webm
+test/
 .claude/

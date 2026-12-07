@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0d0d14" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="description" content="Drop a dance video. 8Count captures the moves with AI, finds the beat, and breaks every move into 1-2-3-4-5-6-7-8." />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" href="icon.svg" />
+  <link rel="apple-touch-icon" href="icon.svg" />
+  <title>8Count · Reform – learn any dance, count by count</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="top">
+    <a class="logo" href="./" title="Back to Reform"><span class="logo-8">8</span>Count <span class="by">by Reform</span></a>
+    <nav class="nav"><a href="form.html">Form Check</a><a href="8count.html" class="on">8Count</a></nav>
+    <button id="newBtn" class="ghost" hidden>＋ New video</button>
+  </header>
+
+  <!-- 1. Start: pick a video -->
+  <section id="start" class="screen">
+    <h1>Learn any dance,<br><em>count by count.</em></h1>
+    <p class="sub">Drop a dance video. The AI captures the moves, finds the beat, and breaks every move into 1-2-3-4-5-6-7-8.</p>
+
+    <label id="drop" class="drop">
+      <input id="file" type="file" accept="video/*" hidden />
+      <div class="drop-icon">⬆</div>
+      <div class="drop-main">Drop a video here or tap to choose</div>
+      <div class="drop-hint">TikTok / Reels / Shorts clips work best: one dancer, full body in view</div>
+    </label>
+
+    <form id="linkForm" class="link">
+      <input id="link" type="url" placeholder="…or paste a TikTok / Instagram / YouTube link" />
+      <button type="submit">Go</button>
+    </form>
+    <div id="linkHelp" class="note" hidden></div>
+
+    <label class="check"><input id="hq" type="checkbox" /> Extra accurate (slower)</label>
+    <div class="how">
+      <div><b>1</b><span>Drop a dance video</span></div>
+      <div><b>2</b><span>AI tracks the body &amp; finds the beat</span></div>
+      <div><b>3</b><span>Learn it count by count, slow it down, loop it</span></div>
+    </div>
+    <p class="fine">Everything runs on your device. Your video never leaves it.</p>
+  </section>
+
+  <!-- 2. Working -->
+  <section id="busy" class="screen" hidden>
+    <div class="spinner"></div>
+    <div id="busyText">Working…</div>
+    <div class="bar"><div id="busyBar"></div></div>
+    <canvas id="busyPreview" width="180" height="240"></canvas>
+    <div class="fine">Keep this screen open while it captures the moves.</div>
+  </section>
+
+  <!-- 3. Player + breakdown -->
+  <main id="player" class="player" hidden>
+    <div class="left">
+      <div id="stage" class="stage">
+        <video id="video" playsinline webkit-playsinline preload="auto"></video>
+        <canvas id="overlay"></canvas>
+        <div id="flash" class="flash"></div>
+        <div id="bigCount" class="big-count"></div>
+        <div class="now-next">
+          <div id="nowText" class="now"></div>
+          <div id="nextText" class="next"></div>
+        </div>
+        <div id="centerIcon" class="center-icon">▶</div>
+        <button id="fsBtn" class="fs" title="Full screen">⛶</button>
+      </div>
+
+      <div id="timeline" class="timeline" title="Tap or drag to jump">
+        <div id="tlInner"></div>
+        <div id="playhead" class="playhead"></div>
+      </div>
+
+      <div class="transport">
+        <button id="prevCount" class="step" title="Previous count (←)">⏮</button>
+        <button id="playBtn" class="play" title="Play / pause (Space)">▶</button>
+        <button id="nextCount" class="step" title="Next count (→)">⏭</button>
+        <div class="tinfo"><span id="time">0:00</span><span id="bpmMini"></span></div>
+        <button id="loopBtn" class="pill" title="Loop the 8-count you're on (L)">⟲ Loop this 8</button>
+      </div>
+    </div>
+
+    <div class="right">
+      <div class="panel">
+        <div class="row">
+          <span class="label">Sound</span>
+          <div class="seg" data-group="sound">
+            <button data-v="song">Song</button>
+            <button data-v="counts">Counts</button>
+            <button data-v="clicks">Clicks</button>
+            <button data-v="songcounts">Song + counts</button>
+            <button data-v="songclicks">Song + clicks</button>
+          </div>
+        </div>
+        <div class="row">
+          <span class="label">View</span>
+          <div class="seg" data-group="view">
+            <button data-v="overlay">Skeleton on video</button>
+            <button data-v="split">Side by side</button>
+            <button data-v="stick">Stick figure</button>
+            <button data-v="video">Video</button>
+          </div>
+          <button id="mirrorBtn" class="toggle" title="Flip like a mirror (M)">⇋ Mirror</button>
+        </div>
+        <div class="row">
+          <span class="label">Speed</span>
+          <div class="seg" data-group="speed">
+            <button data-v="0.25">0.25×</button>
+            <button data-v="0.5">0.5×</button>
+            <button data-v="0.75">0.75×</button>
+            <button data-v="1">1×</button>
+          </div>
+          <button id="vibBtn" class="toggle" title="Phone vibrates on every beat (Android)">📳 Vibrate</button>
+        </div>
+        <div class="row beat-row">
+          <span class="label">Beat</span>
+          <span id="bpm" class="bpm">– BPM</span>
+          <button id="halfBtn" class="small" title="Counts too fast? Halve them">½×</button>
+          <button id="dblBtn" class="small" title="Counts too slow? Double them">2×</button>
+          <span class="sep"></span>
+          <span class="label">The "1"</span>
+          <button id="shiftL" class="small" title="Move the 1 one beat earlier">◀</button>
+          <button id="shiftR" class="small" title="Move the 1 one beat later">▶</button>
+          <button id="tapOne" class="small accent" title="Press exactly when you hear the 1">Tap on the 1</button>
+        </div>
+        <div class="row">
+          <span class="label">Timing</span>
+          <input id="sync" type="range" min="-200" max="200" step="5" value="0" />
+          <span id="syncVal" class="sync-val">0 ms</span>
+          <button id="syncReset" class="small" title="Reset timing">Reset</button>
+        </div>
+        <div class="hint">Counts early or late? Drag <b>Timing</b> until "one" lands on the beat.</div>
+      </div>
+
+      <h2 class="bd-title">Move breakdown <span class="fine">Tap a count to see that pose · ⟲ loops an 8-count · L/R = your left/right</span></h2>
+      <div id="breakdown"></div>
+      <p class="fine keys">Keyboard: Space play · ← → step counts · L loop · M mirror</p>
+    </div>
+  </main>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

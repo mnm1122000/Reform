@@ -3,146 +3,104 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#0d0d14" />
+  <meta name="theme-color" content="#0b0c12" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
-  <meta name="description" content="Drop a dance video. 8Count captures the moves with AI, finds the beat, and breaks every move into 1-2-3-4-5-6-7-8." />
+  <meta name="description" content="Reform: fix your form in any sport. Your video and the correct form, side by side in 3D, with exactly what to change." />
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" href="icon.svg" />
   <link rel="apple-touch-icon" href="icon.svg" />
-  <title>8Count – learn any dance, count by count</title>
-  <link rel="stylesheet" href="style.css" />
+  <title>Reform – fix your form in 3D</title>
+  <link rel="stylesheet" href="reform.css" />
 </head>
 <body>
   <header class="top">
-    <div class="logo"><span class="logo-8">8</span>Count</div>
-    <button id="newBtn" class="ghost" hidden>＋ New video</button>
+    <a class="logo" href="./"><span class="logo-mark">R</span>Reform</a>
+    <nav class="nav">
+      <a href="form.html">Form Check</a>
+      <a href="8count.html">8Count</a>
+    </nav>
   </header>
 
-  <!-- 1. Start: pick a video -->
-  <section id="start" class="screen">
-    <h1>Learn any dance,<br><em>count by count.</em></h1>
-    <p class="sub">Drop a dance video. The AI captures the moves, finds the beat, and breaks every move into 1-2-3-4-5-6-7-8.</p>
+  <section class="screen hero">
+    <h1>See your form.<br><em>Fix your form.</em></h1>
+    <p class="sub">Record yourself, add the correct form, and Reform puts you both in 3D, move for move. It shows exactly where you're off and what to do about it, for any sport.</p>
 
-    <label id="drop" class="drop">
-      <input id="file" type="file" accept="video/*" hidden />
-      <div class="drop-icon">⬆</div>
-      <div class="drop-main">Drop a video here or tap to choose</div>
-      <div class="drop-hint">TikTok / Reels / Shorts clips work best: one dancer, full body in view</div>
-    </label>
-
-    <form id="linkForm" class="link">
-      <input id="link" type="url" placeholder="…or paste a TikTok / Instagram / YouTube link" />
-      <button type="submit">Go</button>
-    </form>
-    <div id="linkHelp" class="note" hidden></div>
-
-    <label class="check"><input id="hq" type="checkbox" /> Extra accurate (slower)</label>
-    <div class="how">
-      <div><b>1</b><span>Drop a dance video</span></div>
-      <div><b>2</b><span>AI tracks the body &amp; finds the beat</span></div>
-      <div><b>3</b><span>Learn it count by count, slow it down, loop it</span></div>
+    <div class="modes">
+      <a class="mode" href="form.html">
+        <canvas id="demoForm"></canvas>
+        <div class="ic">🎯</div>
+        <h3>Form Check</h3>
+        <p>You vs the correct form in 3D. Spin it around, slow it down, and get your top fixes with arrows showing where to move.</p>
+        <span class="go">Check my form →</span>
+      </a>
+      <a class="mode dance" href="8count.html">
+        <canvas id="demoDance"></canvas>
+        <div class="ic">💃</div>
+        <h3>8Count</h3>
+        <p>Learn any dance count by count. It finds the beat, counts 1–8 for you, and breaks down every move.</p>
+        <span class="go">Learn a dance →</span>
+      </a>
     </div>
-    <p class="fine">Everything runs on your device. Your video never leaves it.</p>
+
+    <div class="label-row">Works for</div>
+    <div class="sport-cloud">
+      <span>⛳ Golf</span><span>🎳 Bowling</span><span>🏸 Badminton</span><span>🎾 Tennis</span><span>🏀 Basketball</span>
+      <span>⚽ Football</span><span>🏋️ Squats &amp; lifts</span><span>🏃 Running</span><span>💃 Dance</span><span>✨ Anything you can film</span>
+    </div>
+
+    <div class="label-row">How it works</div>
+    <div class="steps">
+      <div><span class="n">1</span><b>Film yourself</b>Record one rep with the whole body in view, or upload a clip.</div>
+      <div><span class="n">2</span><b>Add the correct form</b>A pro, a coach, or your own best attempt. Upload it or paste a link.</div>
+      <div><span class="n">3</span><b>Fix it in 3D</b>Both of you as 3D figures, timed together, with your differences marked in red.</div>
+    </div>
   </section>
 
-  <!-- 2. Working -->
-  <section id="busy" class="screen" hidden>
-    <div class="spinner"></div>
-    <div id="busyText">Working…</div>
-    <div class="bar"><div id="busyBar"></div></div>
-    <canvas id="busyPreview" width="180" height="240"></canvas>
-    <div class="fine">Keep this screen open while it captures the moves.</div>
-  </section>
+  <footer>Free · Works on any phone or computer · Your videos never leave your device<br>
+    Tip: on your phone, tap <b>Share → Add to Home Screen</b> to use Reform like an app.</footer>
 
-  <!-- 3. Player + breakdown -->
-  <main id="player" class="player" hidden>
-    <div class="left">
-      <div id="stage" class="stage">
-        <video id="video" playsinline webkit-playsinline preload="auto"></video>
-        <canvas id="overlay"></canvas>
-        <div id="flash" class="flash"></div>
-        <div id="bigCount" class="big-count"></div>
-        <div class="now-next">
-          <div id="nowText" class="now"></div>
-          <div id="nextText" class="next"></div>
-        </div>
-        <div id="centerIcon" class="center-icon">▶</div>
-        <button id="fsBtn" class="fs" title="Full screen">⛶</button>
-      </div>
-
-      <div id="timeline" class="timeline" title="Tap or drag to jump">
-        <div id="tlInner"></div>
-        <div id="playhead" class="playhead"></div>
-      </div>
-
-      <div class="transport">
-        <button id="prevCount" class="step" title="Previous count (←)">⏮</button>
-        <button id="playBtn" class="play" title="Play / pause (Space)">▶</button>
-        <button id="nextCount" class="step" title="Next count (→)">⏭</button>
-        <div class="tinfo"><span id="time">0:00</span><span id="bpmMini"></span></div>
-        <button id="loopBtn" class="pill" title="Loop the 8-count you're on (L)">⟲ Loop this 8</button>
-      </div>
-    </div>
-
-    <div class="right">
-      <div class="panel">
-        <div class="row">
-          <span class="label">Sound</span>
-          <div class="seg" data-group="sound">
-            <button data-v="song">Song</button>
-            <button data-v="counts">Counts</button>
-            <button data-v="clicks">Clicks</button>
-            <button data-v="songcounts">Song + counts</button>
-            <button data-v="songclicks">Song + clicks</button>
-          </div>
-        </div>
-        <div class="row">
-          <span class="label">View</span>
-          <div class="seg" data-group="view">
-            <button data-v="overlay">Skeleton on video</button>
-            <button data-v="split">Side by side</button>
-            <button data-v="stick">Stick figure</button>
-            <button data-v="video">Video</button>
-          </div>
-          <button id="mirrorBtn" class="toggle" title="Flip like a mirror (M)">⇋ Mirror</button>
-        </div>
-        <div class="row">
-          <span class="label">Speed</span>
-          <div class="seg" data-group="speed">
-            <button data-v="0.25">0.25×</button>
-            <button data-v="0.5">0.5×</button>
-            <button data-v="0.75">0.75×</button>
-            <button data-v="1">1×</button>
-          </div>
-          <button id="vibBtn" class="toggle" title="Phone vibrates on every beat (Android)">📳 Vibrate</button>
-        </div>
-        <div class="row beat-row">
-          <span class="label">Beat</span>
-          <span id="bpm" class="bpm">– BPM</span>
-          <button id="halfBtn" class="small" title="Counts too fast? Halve them">½×</button>
-          <button id="dblBtn" class="small" title="Counts too slow? Double them">2×</button>
-          <span class="sep"></span>
-          <span class="label">The "1"</span>
-          <button id="shiftL" class="small" title="Move the 1 one beat earlier">◀</button>
-          <button id="shiftR" class="small" title="Move the 1 one beat later">▶</button>
-          <button id="tapOne" class="small accent" title="Press exactly when you hear the 1">Tap on the 1</button>
-        </div>
-        <div class="row">
-          <span class="label">Timing</span>
-          <input id="sync" type="range" min="-200" max="200" step="5" value="0" />
-          <span id="syncVal" class="sync-val">0 ms</span>
-          <button id="syncReset" class="small" title="Reset timing">Reset</button>
-        </div>
-        <div class="hint">Counts early or late? Drag <b>Timing</b> until "one" lands on the beat.</div>
-      </div>
-
-      <h2 class="bd-title">Move breakdown <span class="fine">Tap a count to see that pose · ⟲ loops an 8-count · L/R = your left/right</span></h2>
-      <div id="breakdown"></div>
-      <p class="fine keys">Keyboard: Space play · ← → step counts · L loop · M mirror</p>
-    </div>
-  </main>
-
-  <script type="module" src="app.js"></script>
+  <script type="module">
+    // little looping demo figures on the mode cards (you = orange, reference = green)
+    function figure(ctx, cx, base, s, t, col, offs = 0) {
+      const sw = Math.sin(t) * 1.25 + offs, kb = 0.15 + 0.1 * Math.sin(t * 2);
+      const P = {
+        hip: [cx, base - 0.9 * s], sh: [cx + 0.08 * s * Math.sin(t), base - 1.45 * s], head: [cx + 0.1 * s * Math.sin(t), base - 1.68 * s],
+        kneeL: [cx - 0.12 * s + kb * 0.3 * s, base - 0.47 * s], kneeR: [cx + 0.12 * s + kb * 0.3 * s, base - 0.47 * s],
+        footL: [cx - 0.18 * s, base], footR: [cx + 0.18 * s, base],
+      };
+      const hand = [P.sh[0] + Math.sin(sw) * 0.55 * s, P.sh[1] + Math.cos(sw) * 0.55 * s];
+      const elbow = [P.sh[0] + Math.sin(sw) * 0.28 * s, P.sh[1] + Math.cos(sw) * 0.28 * s];
+      ctx.strokeStyle = col; ctx.lineWidth = 4; ctx.lineCap = 'round';
+      const L = (a, b) => { ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.stroke(); };
+      L(P.hip, P.sh); L(P.hip, P.kneeL); L(P.kneeL, P.footL); L(P.hip, P.kneeR); L(P.kneeR, P.footR); L(P.sh, elbow); L(elbow, hand);
+      L(hand, [hand[0] + Math.sin(sw) * 0.5 * s, hand[1] + Math.cos(sw) * 0.5 * s]); // club / racket
+      ctx.beginPath(); ctx.arc(P.head[0], P.head[1], 0.12 * s, 0, 7); ctx.stroke();
+    }
+    function run(id, draw) {
+      const cv = document.getElementById(id), ctx = cv.getContext('2d');
+      const loop = (ms) => {
+        const dpr = Math.min(2, devicePixelRatio || 1);
+        if (cv.width !== cv.clientWidth * dpr) { cv.width = cv.clientWidth * dpr; cv.height = cv.clientHeight * dpr; }
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, cv.clientWidth, cv.clientHeight);
+        draw(ctx, cv.clientWidth, cv.clientHeight, ms / 1000);
+        requestAnimationFrame(loop);
+      };
+      requestAnimationFrame(loop);
+    }
+    run('demoForm', (ctx, w, h, t) => {
+      const s = h * 0.48, base = h * 0.92;
+      ctx.globalAlpha = 0.45; figure(ctx, w / 2, base, s, t * 1.6, '#3ddc97');
+      ctx.globalAlpha = 1; figure(ctx, w / 2, base, s, t * 1.6 - 0.35, '#ff8a5c', -0.25);
+      ctx.fillStyle = '#ffd23f'; ctx.font = '600 12px system-ui'; ctx.fillText('← keep your arm higher', 12, 20);
+    });
+    run('demoDance', (ctx, w, h, t) => {
+      const s = h * 0.48, base = h * 0.92, beat = Math.floor(t * 2) % 8 + 1;
+      figure(ctx, w / 2 + Math.sin(t * Math.PI) * 20, base - Math.abs(Math.sin(t * Math.PI * 2)) * 6, s, Math.sin(t * Math.PI * 2) * 1.2 + 1.6, '#ffd23f');
+      ctx.fillStyle = '#ffd23f'; ctx.font = '900 34px system-ui'; ctx.fillText(beat, w - 40, 42);
+    });
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  </script>
 </body>
 </html>

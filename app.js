@@ -567,7 +567,7 @@ document.addEventListener('drop', (e) => { if (!$('start').hidden) handleFile(e.
 
 // ---------------- links ----------------
 // Websites can't read TikTok / IG / YouTube videos directly (those sites block it).
-// If the 8Count link helper is running on your computer (node serve.mjs), it fetches
+// If the Reform link helper is running on your computer (node serve.mjs), it fetches
 // the clip with yt-dlp. Otherwise we show how to save the clip yourself.
 const HELPER = /github\.io$/.test(location.hostname) || location.protocol === 'file:' ? 'http://localhost:5177' : '';
 
@@ -599,7 +599,7 @@ function showLinkGuide(url, reason) {
   else steps = '<li>Save the video to your phone, or screen-record it with sound on.</li>';
   const help = $('linkHelp');
   help.innerHTML = `${reason ? `<div class="err">${reason}</div>` : ''}<b>Save the video first:</b><ol>${steps}<li>Come back and tap <b>Drop a video</b> to pick it from your gallery.</li></ol>
-    <div class="fine">💡 Want pasting links to just work? Run the <b>8Count link helper</b> on your computer (double-click <b>Start 8Count.bat</b>) and open 8Count from it.</div>`;
+    <div class="fine">💡 Want pasting links to just work? Run the <b>Reform link helper</b> on your computer (double-click <b>Start Reform.bat</b>) and open 8Count from it.</div>`;
   help.hidden = false;
 }
 

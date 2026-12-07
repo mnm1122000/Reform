@@ -1,5 +1,5 @@
 // Network-first service worker: works offline after the first visit.
-const CACHE = '8count-v1';
+const CACHE = 'reform-v1';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', (e) => {

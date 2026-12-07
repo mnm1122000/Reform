@@ -1,9 +1,13 @@
 {
-  "name": "8Count – learn any dance",
-  "short_name": "8Count",
-  "start_url": ".",
+  "name": "Reform – fix your form in 3D",
+  "short_name": "Reform",
+  "start_url": "./",
   "display": "standalone",
-  "background_color": "#0d0d14",
-  "theme_color": "#0d0d14",
-  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+  "background_color": "#0b0c12",
+  "theme_color": "#0b0c12",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }],
+  "shortcuts": [
+    { "name": "Form Check", "url": "form.html" },
+    { "name": "8Count", "url": "8count.html" }
+  ]
 }

@@ -1,26 +1,31 @@
-# 8Count – learn any dance, count by count
+# Reform – see your form, fix your form
 
-Drop a dance video (TikTok / Reels / Shorts). 8Count:
+**Open it:** https://mnm1122000.github.io/Reform/ (on your phone: *Share → Add to Home Screen*)
 
-- **captures the moves with AI** (Google MediaPipe Pose, 33 body points) and draws a stick figure,
-- **finds the BPM and the beat**, numbering every beat 1-2-3-4-5-6-7-8,
-- lets you **hear only the counts** (spoken "one, two…" or clicks), or the song with counts on top,
-- **breaks every move down per count** in plain words ("step left foot out · both arms up high"),
-- has slow-down (0.25×–1×), mirror, 8-count loops, count-by-count stepping and a side-by-side view.
+Reform is a free form-correction app for **any sport**: golf, bowling, badminton, tennis, basketball,
+football, squats and lifting, running, dance, or anything you can film.
 
-Everything runs **on your device** — videos are never uploaded. Free, no server.
+## 🎯 Form Check
+1. Record or upload **your** attempt.
+2. Add the **correct form**: a pro, a coach, or your own best attempt (upload or paste a link).
+3. Reform turns both into **3D figures** and:
+   - **times them together** move for move (dynamic time warping), even if one is faster,
+   - puts them on **one 3D stage**: same size, same facing, camera tilt removed (works even if filmed from different angles),
+   - marks every joint **green → red** by how far off it is, with **yellow arrows** showing where to move,
+   - draws **swing paths** for both, splits the motion into **phases** (e.g. Address → Backswing → Impact → Follow-through),
+   - gives a **score** and your **top fixes** in plain words, each with **Show me** to jump to that moment in 3D,
+   - compares **tempo**, and supports **left- vs right-handed** references (mirror).
+   - Views: overlay, side by side, only me, only reference; front / side / back / top camera; ¼× slow motion.
 
-**Open it:** https://mnm1122000.github.io/8Count/ — on your phone tap *Share → Add to Home Screen* to use it like an app.
+## 💃 8Count
+Learn any dance count by count: AI skeleton, BPM and beat detection, spoken counts or clicks, a breakdown of every move per count, loops and slow motion.
 
-## Paste links (TikTok / Instagram / YouTube)
+## Private & free
+Everything runs **on your device** (Google MediaPipe Pose + three.js). Videos are never uploaded. No server, no account.
 
-Websites can't read videos from those apps directly, so 8Count comes with a small **link helper** that runs on your computer:
-
-1. Install [Node.js](https://nodejs.org) and [yt-dlp](https://github.com/yt-dlp/yt-dlp) (`winget install yt-dlp`).
-2. Double-click **`Start 8Count.bat`** (or run `node serve.mjs`). Keep the window open.
-3. Paste a link in 8Count → it fetches the clip, analyses it, and deletes the clip right away.
-   Works at http://localhost:5177, on the published site on the same PC, and on your phone at the
-   `http://<your-PC-IP>:5177` address the window shows (same Wi-Fi).
-
-Without the helper, save the clip to your phone (or screen-record it) and drop it in.
-For personal practice only — respect creators and each platform's terms.
+## Paste links (optional link helper)
+Websites can't read TikTok / Instagram / YouTube videos directly. To paste links:
+install [Node.js](https://nodejs.org) and [yt-dlp](https://github.com/yt-dlp/yt-dlp) (`winget install yt-dlp`),
+then double-click **`Start Reform.bat`** (or `node serve.mjs`) and keep it open. Links then work at
+http://localhost:5177, on the published site on the same computer, and on your phone at `http://<your-PC-IP>:5177`.
+For personal practice only; respect creators and each platform's terms.
