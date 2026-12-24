@@ -1,453 +1,282 @@
-// form.js — Reform "Form Check": your video + correct-form video -> 3D comparison + fixes.
-import { capturePoses, drawSkeleton } from './pose.js';
+// form.js — Form Check: your video + correct-form video -> two 3D bodies, timed together, with fixes.
+import { capturePoses, poseAt, drawSkeleton } from './pose.js';
 import { SPORTS, METRICS, J, buildBody, compare, analyzeOne, makeStage } from './motion3d.js';
-import { Stage } from './viewer3d.js';
+import { Stage, PICK, snapPoses, COLORS } from './viewer3d.js';
+import { motionBody, motionAt } from './motions.js';
+import { Demo } from './demo.js';
+import { V, get } from './human.js';
 import { helperAvailable, fetchViaHelper, linkGuideHtml, siteName } from './links.js';
+import { $, icon, esc, toast, setSeg, fillRange, lerpP } from './ui.js';
 
-const $ = (id) => document.getElementById(id);
 const F = {
-  sport: localStorage.getItem('reform-sport') || 'golf',
-  files: { user: null, ref: null }, urls: {},
-  user: null, ref: null, result: null, stageData: null, stage: null,
-  t: 0, speed: 0.5, playing: false, view: 'overlay', arrows: true, paths: true, inPlace: false,
-  lastShown: -1, activeIssue: -1,
+  sport: SPORTS[localStorage.getItem('reform-sport')] ? localStorage.getItem('reform-sport') : 'golf',
+  files: { user: null, ref: null }, urls: {}, caps: {},
+  user: null, ref: null, result: null, stageData: null, stage: null, example: false,
+  t: 0, speed: 0.25, playing: false, view: 'overlay', arrows: true, paths: true, inPlace: false,
+  morph: 0, coach: 0, issue: -1, joint: -1, last: -1,
 };
 window.__reform = F; // for debugging
 
-function toast(msg) {
-  let t = document.querySelector('.toast');
-  if (!t) { t = document.createElement('div'); t.className = 'toast'; document.body.appendChild(t); }
-  t.textContent = msg;
-  t.classList.add('show');
-  clearTimeout(t._h);
-  t._h = setTimeout(() => t.classList.remove('show'), 1800);
-}
-function show(id) {
-  for (const s of ['setup', 'busy', 'results']) $(s).hidden = s !== id;
-  window.scrollTo(0, 0);
-}
-function busy(frac, text) {
-  $('busyBar').style.width = `${Math.round(frac * 100)}%`;
-  if (text) $('busyText').textContent = text;
-}
+const show = (id) => { for (const s of ['setup', 'busy', 'results']) $(s).hidden = s !== id; scrollTo(0, 0); };
+function busy(frac, text) { $('busyBar').style.transform = `scaleX(${frac})`; $('busyPct').textContent = `${Math.round(frac * 100)}%`; if (text) $('busyText').textContent = text; }
 
-// ---------------- setup screen ----------------
-function renderSports() {
-  const host = $('sports');
-  host.innerHTML = '';
+// ---------------- setup ----------------
+const demoStage = new Stage($('demoStage')), demo = new Demo(demoStage, F.sport);
+demoStage.onFrame = (dt) => demo.tick(dt);
+demoStage.controls.enableZoom = false;
+demoStage.ready.then(() => { demoStage.view('three', undefined, undefined, 4.9); }).catch((e) => toast(e.message));
+$('demoMorph').oninput = (e) => { demo.morph = e.target.value / 100; fillRange(e.target); };
+
+const KEY_T = { golf: 1.15, bowling: 1.6, badminton: 1.15, tennis: 1.12, basketball: 1.08, football: 1.05, squat: 1.4, running: 0.2, dance: 2.0, other: 0.9 };
+{
+  const jobs = [];
   for (const [k, s] of Object.entries(SPORTS)) {
-    const b = document.createElement('button');
-    b.className = 'sport' + (k === F.sport ? ' on' : '');
-    b.textContent = `${s.emoji} ${s.name}`;
-    b.onclick = () => { F.sport = k; localStorage.setItem('reform-sport', k); renderSports(); };
-    host.appendChild(b);
+    const b = document.createElement('button'); b.className = 'sport'; b.dataset.k = k; b.innerHTML = `<canvas width="10" height="10"></canvas>${s.name}`;
+    b.onclick = () => pickSport(k); $('sports').append(b); jobs.push({ canvas: b.firstChild, P: motionAt(k, KEY_T[k]).P, tight: true });
   }
+  snapPoses(jobs, 200, 200).catch(() => {});
 }
-renderSports();
+function pickSport(k) {
+  F.sport = k; localStorage.setItem('reform-sport', k); demo.sport = k; demo.t = 0; $('demoName').textContent = SPORTS[k].name;
+  document.querySelectorAll('.sport').forEach((b) => { b.classList.toggle('on', b.dataset.k === k); b.setAttribute('aria-pressed', b.dataset.k === k); });
+}
+pickSport(F.sport);
 
 function setSlot(slot, file) {
   if (!file) return;
-  if (!(file.type.startsWith('video') || /\.(mp4|mov|webm|mkv|m4v)$/i.test(file.name))) { toast('Please choose a video file'); return; }
-  F.files[slot] = file;
-  if (F.urls[slot]) URL.revokeObjectURL(F.urls[slot]);
-  F.urls[slot] = URL.createObjectURL(file);
-  const el = slot === 'user' ? $('slotUser') : $('slotRef');
-  const v = el.querySelector('.slot-preview');
-  v.src = F.urls[slot];
-  v.hidden = false;
-  v.play().catch(() => {});
-  v.loop = true;
-  el.querySelector('.slot-empty').hidden = true;
-  el.querySelector('.slot-note').hidden = true;
-  el.classList.add('filled');
-  updateGo();
+  if (!(file.type.startsWith('video') || /\.(mp4|mov|webm|mkv|m4v)$/i.test(file.name))) { toast('That is not a video. Pick an MP4 or MOV.'); return; }
+  F.files[slot] = file; if (F.urls[slot]) URL.revokeObjectURL(F.urls[slot]); F.urls[slot] = URL.createObjectURL(file);
+  const el = slot === 'user' ? $('slotUser') : $('slotRef'), v = el.querySelector('.slot-preview');
+  v.src = F.urls[slot]; v.hidden = false; v.play().catch(() => {}); el.querySelector('.slot-note').hidden = true; el.classList.add('filled'); updateGo();
 }
 function updateGo() {
-  $('goBtn').disabled = !F.files.user;
-  $('goBtn').textContent = F.files.ref ? 'Compare my form →' : 'See my form in 3D →';
-  $('goHint').textContent = !F.files.user ? 'Add your video to start. Without a reference you\'ll just see your own 3D form.'
-    : F.files.ref ? 'Both videos ready.' : 'Add a correct-form video to get fixes, or go now to see your form in 3D.';
+  $('goBtn').disabled = !F.files.user; $('goBtn').innerHTML = `${F.files.user && !F.files.ref ? 'See my form in 3D' : 'Compare my form'} ${icon('right')}`;
+  $('goHint').textContent = !F.files.user ? 'No video yet? The example uses a movement we built in, not a real athlete.' : F.files.ref ? 'Both videos are ready.' : 'Add a correct-form video to get fixes, or go now to see just yourself.';
 }
-
 for (const el of document.querySelectorAll('.slot')) {
-  const slot = el.dataset.slot;
-  el.querySelectorAll('input[type=file]').forEach((inp) => inp.addEventListener('change', (e) => setSlot(slot, e.target.files[0])));
-  const form = el.querySelector('.slot-link'), note = el.querySelector('.slot-note');
-  el.querySelector('[data-act=link]').onclick = () => { form.hidden = !form.hidden; if (!form.hidden) form.querySelector('input').focus(); };
+  const slot = el.dataset.slot, form = el.querySelector('.slot-link'), note = el.querySelector('.slot-note'), inp = form.querySelector('input');
+  el.querySelectorAll('input[type=file]').forEach((x) => x.addEventListener('change', (e) => setSlot(slot, e.target.files[0])));
+  el.querySelector('[data-act=link]').onclick = () => { form.hidden = !form.hidden; if (!form.hidden) inp.focus(); };
   form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const url = form.querySelector('input').value.trim();
-    const btn = form.querySelector('button');
-    note.hidden = true;
-    if (!/^https?:\/\//i.test(url)) { note.innerHTML = linkGuideHtml(url, 'Paste a full link that starts with https://'); note.hidden = false; return; }
-    btn.disabled = true; btn.textContent = '…';
-    try {
-      if (!(await helperAvailable())) { note.innerHTML = linkGuideHtml(url); note.hidden = false; return; }
-      btn.textContent = `Getting it from ${siteName(url)}…`;
-      setSlot(slot, await fetchViaHelper(url));
-      form.hidden = true;
-    } catch (err) {
-      note.innerHTML = linkGuideHtml(url, `Couldn't get that video: ${err.message}`);
-      note.hidden = false;
-    } finally { btn.disabled = false; btn.textContent = 'Go'; }
+    e.preventDefault(); const url = inp.value.trim(), btn = form.querySelector('button'); note.hidden = true;
+    const say = (why) => { note.innerHTML = linkGuideHtml(url, why); note.hidden = false; };
+    if (!/^https?:\/\//i.test(url)) return say('Paste a full link that starts with https://');
+    btn.disabled = true; btn.textContent = 'Getting it';
+    try { if (!(await helperAvailable())) return say(); toast(`Getting it from ${siteName(url)}`); setSlot(slot, await fetchViaHelper(url)); form.hidden = true; } catch (err) { say(`Couldn't get that video: ${esc(err.message)}`); } finally { btn.disabled = false; btn.textContent = 'Get'; }
   });
-  // drag & drop onto a slot
-  el.addEventListener('dragover', (e) => { e.preventDefault(); el.classList.add('filled'); });
-  el.addEventListener('dragleave', () => { if (!F.files[slot]) el.classList.remove('filled'); });
-  el.addEventListener('drop', (e) => { e.preventDefault(); setSlot(slot, e.dataTransfer.files[0]); });
+  el.addEventListener('dragover', (e) => { e.preventDefault(); el.classList.add('over'); }); el.addEventListener('dragleave', () => el.classList.remove('over'));
+  el.addEventListener('drop', (e) => { e.preventDefault(); el.classList.remove('over'); setSlot(slot, e.dataTransfer.files[0]); });
 }
 updateGo();
 
-// ---------------- analysis ----------------
+// ---------------- reading the videos ----------------
 async function loadVideo(v, url) {
   v.src = url;
-  await new Promise((res, rej) => {
-    v.onloadeddata = res;
-    v.onerror = () => rej(new Error('This video format is not supported on this device. Try an MP4.'));
-  });
+  await new Promise((res, rej) => { v.onloadeddata = res; v.onerror = () => rej(new Error('This device cannot play that video. Try an MP4.')); });
 }
-
+let stopped = false; $('stopBtn').onclick = () => { stopped = true; };
 $('goBtn').onclick = async () => {
-  F.playing = false;
-  show('busy');
-  const hq = $('hq').checked;
-  const cv = $('capVideo'), pv = $('busyPreview'), pctx = pv.getContext('2d');
-  const slots = F.files.ref ? ['user', 'ref'] : ['user'];
+  F.playing = false; stopped = false; demo.on = false; show('busy');
+  const cv = $('capVideo'), pv = $('busyPreview'), ctx = pv.getContext('2d'), slots = F.files.ref ? ['user', 'ref'] : ['user'];
   try {
     for (let s = 0; s < slots.length; s++) {
-      const slot = slots[s];
-      busy(s / slots.length, slot === 'user' ? 'Opening your video…' : 'Opening the reference…');
-      await loadVideo(cv, F.urls[slot]);
-      cv.classList.toggle('mirror', false);
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
-      pv.width = pv.clientWidth * dpr; pv.height = pv.clientHeight * dpr;
-      const vw = cv.videoWidth, vh = cv.videoHeight, sc = Math.min(pv.width / vw, pv.height / vh);
-      const box = { x: (pv.width - vw * sc) / 2, y: (pv.height - vh * sc) / 2, w: vw * sc, h: vh * sc };
-      const cap = await capturePoses(cv, {
-        fps: 30, kind: hq ? 'heavy' : 'full', fast: true,
-        label: slot === 'user' ? 'Your video → 3D' : 'Correct form → 3D',
-        onProgress: (f, txt) => busy((s + f) / slots.length, txt),
-        onFrame: (pose) => {
-          pctx.clearRect(0, 0, pv.width, pv.height);
-          if (pose) drawSkeleton(pctx, pose, box, { lineScale: 1.1 });
-        },
-      });
+      const slot = slots[s], who = slot === 'user' ? 'your form' : 'the correct form';
+      busy(s / slots.length, `Opening ${who}`); await loadVideo(cv, F.urls[slot]);
+      const dpr = Math.min(2, devicePixelRatio || 1); pv.width = pv.clientWidth * dpr; pv.height = pv.clientHeight * dpr;
+      const box = fit(cv, pv);
+      const cap = await capturePoses(cv, { fps: 30, kind: $('quick').checked ? 'full' : 'heavy', fast: true, label: `Reading ${who}`, stop: () => stopped,
+        onProgress: (f, txt) => busy((s + f) / slots.length, txt.replace(/\W*\d+%$/, '')),
+        onFrame: (pose) => { ctx.clearRect(0, 0, pv.width, pv.height); drawSkeleton(ctx, pose, box); } });
       const body = buildBody(cap, { mirror: slot === 'ref' && $('mirrorRef').checked });
-      if (!body.valid) throw new Error(`No person was found in ${slot === 'user' ? 'your' : 'the reference'} video. Make sure the whole body is visible.`);
-      F[slot] = body;
-      (slot === 'user' ? $('vidUser') : $('vidRef')).src = F.urls[slot];
+      if (!body.valid) throw new Error(`No person found in ${who === 'your form' ? 'your' : 'the correct-form'} video. Make sure the whole body is in the frame.`);
+      F[slot] = body; F.caps[slot] = cap; cap.stats = capturePoses.stats; (slot === 'user' ? $('vidUser') : $('vidRef')).src = F.urls[slot];
     }
     if (!F.files.ref) F.ref = null;
-    busy(1, 'Comparing your form…');
-    await new Promise((r) => setTimeout(r, 30));
-    F.result = F.ref ? compare(F.user, F.ref, F.sport) : { single: true, U: analyzeOne(F.user, F.sport), sport: SPORTS[F.sport] };
-    F.stageData = makeStage(F.user, F.ref, F.result);
+    busy(1, 'Comparing'); await new Promise((r) => setTimeout(r, 30));
+    F.example = false; analyse(); showResults();
+    const low = slots.find((s) => F[s].seen < 0.7); if (low) toast(`Part of ${low === 'user' ? 'your' : 'the correct-form'} video was hard to read. Treat the fixes there with care.`);
   } catch (e) {
-    console.error(e);
-    alert(e.message || String(e));
-    show('setup');
-    return;
-  }
-  cv.removeAttribute('src'); cv.load();
-  showResults();
+    demo.on = true; show('setup'); if (e.name !== 'AbortError') { console.error(e); toast(e.message || String(e)); }
+  } finally { cv.pause(); cv.removeAttribute('src'); cv.load(); }
 };
+const fit = (v, c) => { const vw = v.videoWidth || 1, vh = v.videoHeight || 1, k = Math.min(c.width / vw, c.height / vh); return { x: (c.width - vw * k) / 2, y: (c.height - vh * k) / 2, w: vw * k, h: vh * k }; };
+function analyse() {
+  F.result = F.ref ? compare(F.user, F.ref, F.sport) : { single: true, U: analyzeOne(F.user, F.sport), sport: SPORTS[F.sport] };
+  F.stageData = makeStage(F.user, F.ref, F.result);
+}
+$('exampleBtn').onclick = () => { F.user = motionBody(F.sport, 'you', 0.88); F.ref = motionBody(F.sport, 'ref'); F.example = true; demo.on = false; analyse(); showResults(); };
 
 // ---------------- results ----------------
-const R = () => F.result;
-const dur = () => F.user.n / F.user.fps;
-const mapAt = (fi) => {
-  const m = R().map; if (!m) return 0;
-  const i0 = Math.max(0, Math.min(m.length - 1, Math.floor(fi))), i1 = Math.min(m.length - 1, i0 + 1);
-  return m[i0] + (m[i1] - m[i0]) * (fi - i0);
-};
+const R = () => F.result, dur = () => F.user.n / F.user.fps;
+const mapAt = (fi) => { const m = R().map; if (!m) return 0; const a = Math.max(0, Math.min(m.length - 1, Math.floor(fi))), b = Math.min(m.length - 1, a + 1); return m[a] + (m[b] - m[a]) * (fi - a); };
+const phasesOf = () => R().phases || R().U.phases.map(([a, b], k) => ({ name: R().sport.phases[k], a, b }));
+const sideCam = ['golf', 'bowling', 'squat', 'running', 'football'];
 
-function showResults() {
-  show('results');
-  const single = !!R().single;
+async function showResults() {
+  show('results'); const single = !!R().single;
   if (!F.stage) {
-    F.stage = new Stage($('stage3d'));
-    $('stage3d').addEventListener('pointerdown', () => { $('hint3d').style.opacity = 0; }, { once: true });
+    F.stage = new Stage($('stage3d'), { onPick: (k) => selectJoint(k) }); F.stage.onFrame = frame; F.stage.afterRender = placeTag;
+    $('stage3d').addEventListener('orbit', () => { $('hint').style.opacity = 0; document.querySelectorAll('.cams button').forEach((b) => b.classList.remove('on')); });
   }
-  F.stage.H = F.user.H;
-  F.stage.setTarget(F.user.H * 0.62);
-  $('legendRef').hidden = single;
-  $('figRef').hidden = single;
-  document.querySelector('.videos').classList.toggle('single', single);
-  $('vidRef').classList.toggle('mirror', !single && $('mirrorRef').checked);
+  try { await F.stage.ready; } catch (e) { toast(e.message); }
+  $('legendRef').hidden = $('figRef').hidden = $('morphBox').hidden = $('fixNav').hidden = single; $('videos').hidden = F.example; $('videos').classList.toggle('single', single);
   for (const b of document.querySelectorAll('[data-group=view] button')) b.disabled = single && b.dataset.v !== 'user';
-  setView(single ? 'user' : 'overlay');
-  F.t = R().U.range[0] / F.user.fps;
-  F.paths = !['dance', 'running', 'other'].includes(F.sport);
-  $('pathBtn').classList.toggle('on', F.paths);
-  buildPaths();
-  drawHeat();
-  renderScore();
-  renderIssues();
-  renderTempo();
-  renderTable();
-  const firstView = ['golf', 'bowling', 'squat', 'running', 'football'].includes(F.sport) ? 'side' : 'front';
-  setTimeout(() => F.stage.view(firstView, F.stageData.facing, F.stageData.across), 60);
-  F.lastShown = -1;
-  setPlaying(true);
+  F.t = R().U.range[0] / F.user.fps; F.paths = !single && !['dance', 'running', 'other', 'squat'].includes(F.sport); F.issue = -1; F.coach = 0; selectJoint(-1); setMorph(0);
+  setView(single ? 'user' : 'overlay'); setSeg(document.querySelector('[data-group=speed]'), F.speed); $('pathBtn').classList.toggle('on', F.paths); $('arrowBtn').classList.toggle('on', F.arrows);
+  buildPaths(); renderPhases(); drawTrack(); renderScore(); renderIssues(); renderTempo(); renderTable(); F.last = -1; cam(sideCam.includes(F.sport) && F.sport !== 'golf' ? 'side' : 'front'); setPlaying(true);
 }
-
-function setView(v) {
-  F.view = v;
-  F.stage.setMode(v);
-  document.querySelectorAll('[data-group=view] button').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
-  F.stage.showPaths(F.paths && v === 'overlay');
-  F.lastShown = -1;
-}
+function cam(name) { F.stage.view(name, F.stageData.facing, F.stageData.across, F.view === 'side' ? 5.2 : 4.4); document.querySelectorAll('.cams [data-cam]').forEach((b) => b.classList.toggle('on', b.dataset.cam === name)); }
+function setView(v) { F.view = v; F.stage.setMode(v); setSeg(document.querySelector('[data-group=view]'), v); F.stage.showPaths(F.paths && v === 'overlay'); }
+function setMorph(m, byHand) { F.morph = m; if (byHand) F.coach = 0; const r = $('morph'); r.value = m * 100; fillRange(r); }
 
 function buildPaths() {
-  const { userPose, refPose } = F.stageData;
-  const [a, b] = R().U.range;
-  // the hand that travels further is the one swinging the club / racket / ball
-  let travel = [0, 0];
-  let prev = null;
+  const { userPose, refPose } = F.stageData, [a, b] = R().U.range, tr = [0, 0], pts = [[], []], rp = [[], []];
   for (let i = a; i <= b; i++) {
-    const P = userPose(i, F.inPlace); if (!P) continue;
-    if (prev) for (const [s, k] of [[0, J.lWr], [1, J.rWr]]) travel[s] += Math.hypot(P[k * 3] - prev[k * 3], P[k * 3 + 1] - prev[k * 3 + 1], P[k * 3 + 2] - prev[k * 3 + 2]);
-    prev = P;
+    const P = userPose(i, F.inPlace), Q = refPose?.(mapAt(i), F.inPlace);
+    [J.lWr, J.rWr].forEach((k, s) => { const p = get(P, k), q = pts[s].at(-1); if (q) tr[s] += V.len(V.sub(p, q)); pts[s].push(p); if (Q) rp[s].push(get(Q, k)); });
   }
-  const k = travel[0] > travel[1] ? J.lWr : J.rWr;
-  const pu = [], pr = [];
-  for (let i = a; i <= b; i++) {
-    const P = userPose(i, F.inPlace); if (P) pu.push([P[k * 3], P[k * 3 + 1], P[k * 3 + 2]]);
-    if (refPose) { const Q = refPose(mapAt(i), F.inPlace); if (Q) pr.push([Q[k * 3], Q[k * 3 + 1], Q[k * 3 + 2]]); }
-  }
-  F.stage.setPath('user', pu, 0xff8a5c);
-  F.stage.setPath('ref', pr, 0x3ddc97);
-  F.stage.showPaths(F.paths && F.view === 'overlay');
+  const s = tr[0] > tr[1] * 1.08 ? 0 : 1, thin = (l) => l.filter((p, i) => i === 0 || i === l.length - 1 || V.len(V.sub(p, l[i - 1])) > 0.004);
+  F.stage.setPath('user', thin(pts[s]), 0xffffff); F.stage.setPath('ref', thin(rp[s]), COLORS.ref); F.stage.showPaths(F.paths && F.view === 'overlay');
 }
-
 function jointErrors(i) {
-  const d = R().diffs?.[i];
-  if (!d) return null;
-  const m = new Map();
-  for (const mt of METRICS) {
-    if (mt.joint < 0) continue;
-    const e = Math.min(1, Math.abs(d[mt.key]) / (mt.thr * 2.5));
-    m.set(mt.joint, Math.max(m.get(mt.joint) || 0, e));
-  }
-  // carry elbow colour to the wrist, knee colour to the ankle
-  m.set(J.lWr, m.get(J.lEl)); m.set(J.rWr, m.get(J.rEl));
-  m.set(J.lAn, m.get(J.lKn)); m.set(J.rAn, m.get(J.rKn));
+  const d = R().diffs?.[i]; if (!d) return null; const m = new Map();
+  for (const mt of METRICS) if (mt.joint >= 0) m.set(mt.joint, Math.max(0, Math.min(1, (Math.abs(d[mt.key]) / mt.thr - 0.7) / 1.8)) * (1 - F.morph));
   return m;
 }
 
-function phaseAt(i) {
-  const ph = R().phases || R().U.phases.map(([a, b], k) => ({ name: R().sport.phases[k], a, b }));
-  return ph.find((p) => i >= p.a && i <= p.b);
-}
-
 // ---------------- playback ----------------
-let lastNow = performance.now();
-function tick(now) {
-  const dt = Math.min(0.1, (now - lastNow) / 1000);
-  lastNow = now;
-  if (!$('results').hidden && F.user) {
-    if (F.playing) {
-      F.t += dt * F.speed;
-      const [a, b] = R().U.range;
-      const ta = a / F.user.fps, tb = (b + 1) / F.user.fps;
-      if (F.t > tb || F.t < ta - 0.05) F.t = ta; // loop the movement
-    }
-    render();
+function frame(dt) {
+  if ($('results').hidden || !F.user) return;
+  const [a, b] = R().U.range, ta = a / F.user.fps, tb = b / F.user.fps;
+  if (F.playing && !F.drag) { F.t += dt * F.speed; if (F.t > tb || F.t < ta - 0.05) F.t = ta; }
+  if (F.coach) { // show the fix: hold yours, move into the correct form, hold, go back
+    F.coach += dt; const u = (F.coach % 4.2) / 4.2, e = (x) => x * x * (3 - 2 * x); setMorph(u < 0.2 ? 0 : u < 0.45 ? e((u - 0.2) / 0.25) : u < 0.75 ? 1 : u < 0.92 ? 1 - e((u - 0.75) / 0.17) : 0);
   }
-  requestAnimationFrame(tick);
-}
-requestAnimationFrame(tick);
-
-function render() {
-  const fi = F.t * F.user.fps;
-  const i = Math.round(fi);
-  const { userPose, refPose } = F.stageData;
-  const up = userPose(fi, F.inPlace);
-  const rp = refPose ? refPose(mapAt(fi), F.inPlace) : null;
-  F.stage.update(up, rp, { jointErrors: jointErrors(i), arrows: F.arrows });
-  $('heatHead').style.left = `${(100 * F.t) / dur()}%`;
-  if (i !== F.lastShown) {
-    const ph = phaseAt(i);
-    const isKey = Math.abs(i - R().U.key) <= 2;
-    $('phaseBadge').textContent = isKey ? `⚡ ${R().sport.phases[2]}` : ph ? ph.name : '';
-    F.lastShown = i;
+  const fi = F.t * F.user.fps, i = Math.max(0, Math.min(F.user.n - 1, Math.round(fi))), { userPose, refPose } = F.stageData;
+  let up = userPose(fi, F.inPlace); const rp = refPose ? refPose(mapAt(fi), F.inPlace) : null; if (rp && F.morph > 0) up = lerpP(up, rp, F.morph);
+  F.stage.update(up, rp, { jointErrors: jointErrors(i), arrows: F.arrows && F.morph < 0.9, arc: TRI[F.joint] || null });
+  $('head').style.left = `${(100 * F.t) / dur()}%`;
+  if (i !== F.last) {
+    const ph = phasesOf(), k = ph.findIndex((p) => i >= p.a && i <= p.b), key = Math.abs(i - R().U.key) <= 1; $('phase').textContent = ph[k]?.name || ''; $('phase').classList.toggle('key', key || k === 2);
+    document.querySelectorAll('#phaseBtns button').forEach((b, q) => b.classList.toggle('on', q === k)); $('track').setAttribute('aria-valuenow', Math.round((100 * F.t) / dur())); F.last = i;
   }
-  syncVideos(fi);
+  if (!F.example) syncVideos(fi);
 }
-
 function syncVideos(fi) {
-  const vu = $('vidUser'), vr = $('vidRef');
-  const tu = fi / F.user.fps;
-  const pairs = [[vu, tu, F.speed]];
-  if (F.ref) {
-    const rf = mapAt(fi);
-    const slope = (mapAt(fi + 3) - rf) / 3 * (F.user.fps / F.ref.fps);
-    pairs.push([vr, rf / F.ref.fps, Math.max(0.0625, Math.min(4, F.speed * (slope || 1)))]);
-  }
-  for (const [v, target, rate] of pairs) {
+  const list = [[$('vidUser'), $('cvUser'), F.caps.user, fi / F.user.fps, F.speed, false]];
+  if (F.ref) { const rf = mapAt(fi), sl = ((mapAt(fi + 3) - rf) / 3) * (F.user.fps / F.ref.fps); list.push([$('vidRef'), $('cvRef'), F.caps.ref, rf / F.ref.fps, Math.max(0.0625, Math.min(4, F.speed * (sl || 1))), $('mirrorRef').checked]); }
+  for (const [v, c, cap, t, rate, mir] of list) {
     if (!v.duration) continue;
-    if (F.playing) {
-      if (Math.abs(v.playbackRate - rate) > 0.05) v.playbackRate = rate;
-      if (v.paused) v.play().catch(() => {});
-      if (Math.abs(v.currentTime - target) > 0.15) v.currentTime = target;
-    } else {
-      if (!v.paused) v.pause();
-      if (Math.abs(v.currentTime - target) > 0.02 && !v.seeking) v.currentTime = target;
-    }
+    if (F.playing && !F.drag) { if (Math.abs(v.playbackRate - rate) > 0.04) v.playbackRate = Math.max(0.0625, rate); if (v.paused) v.play().catch(() => {}); if (Math.abs(v.currentTime - t) > 0.12 && !v.seeking) v.currentTime = t; }
+    else { if (!v.paused) v.pause(); if (Math.abs(v.currentTime - t) > 0.012 && !v.seeking) v.currentTime = t; }
+    const dpr = Math.min(2, devicePixelRatio || 1), w = Math.round(c.clientWidth * dpr), h = Math.round(c.clientHeight * dpr); if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+    const x = c.getContext('2d'); x.clearRect(0, 0, w, h); drawSkeleton(x, poseAt(cap, v.currentTime), fit(v, c)); v.classList.toggle('mirror', mir); c.classList.toggle('mirror', mir);
   }
 }
-
-function setPlaying(p) {
-  F.playing = p;
-  $('playBtn').textContent = p ? '❚❚' : '▶';
-}
-$('playBtn').onclick = () => setPlaying(!F.playing);
-const stepFrame = (d) => { setPlaying(false); F.t = Math.max(0, Math.min(dur(), F.t + d / F.user.fps)); };
-$('prevF').onclick = () => stepFrame(-1);
-$('nextF').onclick = () => stepFrame(1);
-$('keyBtn').onclick = () => { setPlaying(false); F.t = R().U.key / F.user.fps; toast(`⚡ ${R().sport.phases[2]}`); };
-document.querySelectorAll('.seg').forEach((seg) => seg.addEventListener('click', (e) => {
-  const b = e.target.closest('button');
-  if (!b || b.disabled) return;
-  if (seg.dataset.group === 'speed') {
-    F.speed = parseFloat(b.dataset.v);
-    seg.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
-  } else if (seg.dataset.group === 'view') setView(b.dataset.v);
-}));
+function setPlaying(p) { F.playing = p; if (p) { F.coach = 0; setMorph(0); } $('playBtn').innerHTML = icon(p ? 'pause' : 'play'); $('playBtn').setAttribute('aria-label', p ? 'Pause' : 'Play'); }
+const seek = (t) => { F.t = Math.max(0, Math.min(dur() - 1e-3, t)); };
+const step = (d) => { setPlaying(false); seek(F.t + d / F.user.fps); };
+$('playBtn').onclick = () => setPlaying(!F.playing); $('prevF').onclick = () => step(-1); $('nextF').onclick = () => step(1);
+document.querySelectorAll('#results .seg').forEach((seg) => seg.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b || b.disabled) return; if (seg.dataset.group === 'speed') { F.speed = +b.dataset.v; setSeg(seg, F.speed); } else { setView(b.dataset.v); } }));
 $('arrowBtn').onclick = () => { F.arrows = !F.arrows; $('arrowBtn').classList.toggle('on', F.arrows); };
 $('pathBtn').onclick = () => { F.paths = !F.paths; $('pathBtn').classList.toggle('on', F.paths); F.stage.showPaths(F.paths && F.view === 'overlay'); };
 $('placeBtn').onclick = () => { F.inPlace = !F.inPlace; $('placeBtn').classList.toggle('on', F.inPlace); buildPaths(); };
-document.querySelectorAll('.cam-btns button').forEach((b) => b.onclick = () => {
-  F.stage.view(b.dataset.cam, F.stageData.facing, F.stageData.across);
-  document.querySelectorAll('.cam-btns button').forEach((x) => x.classList.toggle('on', x === b));
-});
-$('againBtn').onclick = () => { setPlaying(false); show('setup'); };
+$('morph').addEventListener('input', (e) => { if (F.playing) { F.playing = false; $('playBtn').innerHTML = icon('play'); } setMorph(e.target.value / 100, true); });
+document.querySelectorAll('.cams [data-cam]').forEach((b) => { b.onclick = () => cam(b.dataset.cam); });
+if (!$('stage3d').requestFullscreen) $('fsBtn').hidden = true;
+$('fsBtn').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : $('stage3d').requestFullscreen().catch(() => {}));
+$('againBtn').onclick = () => { setPlaying(false); $('vidUser').pause(); $('vidRef').pause(); demo.on = true; show('setup'); };
 document.addEventListener('keydown', (e) => {
   if ($('results').hidden || e.target.matches('input')) return;
-  if (e.code === 'Space') { e.preventDefault(); setPlaying(!F.playing); }
-  else if (e.key === 'ArrowLeft') stepFrame(-1);
-  else if (e.key === 'ArrowRight') stepFrame(1);
+  if (e.code === 'Space' && !e.target.matches('button, summary')) { e.preventDefault(); setPlaying(!F.playing); } else if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); } else if (e.key === 'ArrowRight') { e.preventDefault(); step(1); } else if (e.key === 'Escape') selectJoint(-1);
 });
 
-// heat strip: red where you differ most; tap / drag to jump
-function drawHeat() {
-  const cv = $('heatCanvas'), host = $('heat');
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
-  cv.width = host.clientWidth * dpr; cv.height = host.clientHeight * dpr;
-  const ctx = cv.getContext('2d'), W = cv.width, Hh = cv.height, n = F.user.n;
-  ctx.fillStyle = '#151722'; ctx.fillRect(0, 0, W, Hh);
-  const [a, b] = R().U.range;
-  for (let i = 0; i < n; i++) {
-    const x0 = (i / n) * W, x1 = ((i + 1) / n) * W + 1;
-    let col = '#22253a';
-    if (i >= a && i <= b) {
-      if (R().err) {
-        const e = Math.min(1, R().err[i] / 25);
-        col = `hsl(${(1 - e) * 120}, 75%, ${38 + 8 * e}%)`;
-      } else col = '#3a3f60';
-    }
-    ctx.fillStyle = col; ctx.fillRect(x0, Hh * 0.42, x1 - x0, Hh * 0.58);
-  }
-  const ph = R().phases || R().U.phases.map(([pa, pb], k) => ({ name: R().sport.phases[k], a: pa, b: pb }));
-  ctx.font = `${11 * dpr}px system-ui`;
-  ctx.textBaseline = 'top';
-  for (const p of ph) {
-    const x = (p.a / n) * W;
-    ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.fillRect(x, 0, 1 * dpr, Hh);
-    ctx.fillStyle = '#c9cce0'; ctx.fillText(p.name, x + 4 * dpr, 3 * dpr);
-  }
-  const kx = (R().U.key / n) * W;
-  ctx.fillStyle = '#ffd23f'; ctx.fillRect(kx - dpr, 0, 2 * dpr, Hh);
+// ---------------- tap a joint ----------------
+const TRI = { 11: [23, 11, 13], 12: [24, 12, 14], 13: [11, 13, 15], 14: [12, 14, 16], 23: [11, 23, 25], 24: [12, 24, 26], 25: [23, 25, 27], 26: [24, 26, 28] };
+const PART = { 11: 'Left shoulder', 12: 'Right shoulder', 13: 'Left elbow', 14: 'Right elbow', 15: 'Left hand', 16: 'Right hand', 23: 'Left hip', 24: 'Right hip', 25: 'Left knee', 26: 'Right knee', 27: 'Left foot', 28: 'Right foot' };
+const ARROW = '<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15M13 6l6 6-6 6"/></svg>';
+const DO = { 11: ['Lift it', 'Lower it'], 13: ['Straighten', 'Bend'], 23: ['Open up', 'Fold'], 25: ['Straighten', 'Bend'] };
+function selectJoint(k) { F.joint = k; if (F.stage) F.stage.selected = k; $('tag').hidden = k < 0; F.tagText = ''; }
+const angleOf = (P, [a, b, c]) => { const o = get(P, b); return Math.acos(Math.max(-1, Math.min(1, V.dot(V.norm(V.sub(get(P, a), o)), V.norm(V.sub(get(P, c), o)))))) * 57.29578; };
+function placeTag() {
+  const el = $('tag'), k = F.joint; if (k < 0 || $('results').hidden) return;
+  const s = F.stage.screenOf(k), U = F.stage.user?.P, Q = F.stage.ref?.P; if (!s) { el.hidden = true; return; } el.hidden = false;
+  let html;
+  if (TRI[k]) {
+    const u = U && angleOf(U, TRI[k]), r = Q && angleOf(Q, TRI[k]);
+    if (u != null && r != null) { const d = Math.round(r) - Math.round(u), w = DO[k % 2 ? k : k - 1]; html = `<b>${PART[k]}</b><span class="num">${Math.round(u)}°${ARROW}${Math.round(r)}°</span><span class="do ${Math.abs(d) < 8 ? 'ok' : ''}">${Math.abs(d) < 8 ? 'Matches' : `${w[d > 0 ? 0 : 1]} ${Math.abs(d)}°`}</span>`; }
+    else html = `<b>${PART[k]}</b><span class="num">${Math.round(u ?? r)}°</span>`;
+  } else if (U && Q && F.view === 'overlay') { const d = V.len(V.sub(get(U, k), get(Q, k))) * 100; html = `<b>${PART[k]}</b><span class="num">${Math.round(d)} cm</span><span class="do ${d < 8 ? 'ok' : ''}">${d < 8 ? 'In the right place' : 'away from the correct spot'}</span>`; } else html = `<b>${PART[k]}</b>`;
+  if (html !== F.tagText) { el.innerHTML = html; F.tagText = html; }
+  const W = F.stage.host.clientWidth, H = F.stage.host.clientHeight, w = el.offsetWidth, h = el.offsetHeight, right = s[0] + 44 + w < W - 6;
+  el.style.transform = `translate(${Math.max(6, Math.min(W - w - 6, right ? s[0] + 44 : s[0] - 44 - w))}px, ${Math.max(6, Math.min(H - h - 6, s[1] - h / 2))}px)`;
 }
-window.addEventListener('resize', () => { if (F.result && !$('results').hidden) drawHeat(); });
+
+// ---------------- timeline ----------------
+function renderPhases() {
+  const host = $('phaseBtns'); host.innerHTML = ''; const n = F.user.n, ph = phasesOf();
+  ph.forEach((p, k) => { const b = document.createElement('button'); b.textContent = p.name; b.title = p.name; const end = ph[k + 1]?.a ?? n; b.style.flex = `${Math.max(end - (k ? p.a : 0), n * 0.13)} 1 0`; b.onclick = () => { setPlaying(false); seek((k === 2 ? R().U.key : p.a) / F.user.fps); }; host.append(b); });
+}
+function drawTrack() {
+  const cv = $('trackCanvas'), host = $('track'), dpr = Math.min(2, devicePixelRatio || 1); cv.width = host.clientWidth * dpr; cv.height = host.clientHeight * dpr;
+  const x = cv.getContext('2d'), W = cv.width, H = cv.height, n = F.user.n, [a, b] = R().U.range, X = (i) => (i / n) * W;
+  x.fillStyle = '#c8d6cf'; x.fillRect(X(a), 0, X(b) - X(a), H);
+  if (R().err) { // the taller and more orange, the further off you are
+    for (let i = a; i < b; i++) { const e = Math.min(1, R().err[i] / 26), h = Math.max(3 * dpr, e * (H - 8 * dpr)); x.fillStyle = e < 0.28 ? '#0f7a55' : e < 0.5 ? '#d59a00' : '#ff4b1f'; x.fillRect(X(i), H - h, X(i + 1) - X(i) + 0.6, h); }
+  }
+  x.fillStyle = '#fff'; for (const p of phasesOf().slice(1)) x.fillRect(X(p.a) - dpr, 0, 2 * dpr, H);
+}
+addEventListener('resize', () => { if (F.result && !$('results').hidden) drawTrack(); });
 {
-  const host = $('heat');
-  let drag = false;
-  const seek = (e) => { const r = host.getBoundingClientRect(); F.t = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * dur(); };
-  host.addEventListener('pointerdown', (e) => { drag = true; setPlaying(false); host.setPointerCapture(e.pointerId); seek(e); });
-  host.addEventListener('pointermove', (e) => drag && seek(e));
-  host.addEventListener('pointerup', () => { drag = false; });
+  const host = $('track'), go = (e) => { const r = host.getBoundingClientRect(); seek(((e.clientX - r.left) / r.width) * dur()); };
+  host.addEventListener('pointerdown', (e) => { F.drag = true; setPlaying(false); host.setPointerCapture(e.pointerId); go(e); }); host.addEventListener('pointermove', (e) => F.drag && go(e));
+  for (const ev of ['pointerup', 'pointercancel']) host.addEventListener(ev, () => { F.drag = false; });
 }
 
+// ---------------- score and fixes ----------------
+const grade = (s) => (s >= 80 ? '' : s >= 60 ? 'mid' : 'low');
 function renderScore() {
-  const single = R().single;
-  const s = single ? null : R().score;
-  $('sportLabel').textContent = `${R().sport.emoji} ${R().sport.name}`;
-  $('scoreNum').textContent = single ? '3D' : s;
-  const ring = $('ring');
-  ring.style.stroke = single ? '#6a7bff' : s >= 80 ? 'var(--ref)' : s >= 60 ? 'var(--warn)' : 'var(--bad)';
-  ring.style.strokeDashoffset = 327;
-  requestAnimationFrame(() => { ring.style.strokeDashoffset = 327 * (1 - (single ? 1 : s / 100)); });
-  $('scoreText').textContent = single ? 'Your form in 3D'
-    : s >= 85 ? 'Excellent: very close to the reference' : s >= 70 ? 'Good: a few things to fix' : s >= 50 ? 'Getting there: work on the top fixes' : 'Big differences: start with fix #1';
-  const host = $('phaseScores');
-  host.innerHTML = '';
-  const phases = R().phases || R().U.phases.map(([a, b], k) => ({ name: R().sport.phases[k], a, b }));
-  for (const p of phases) {
-    const b = document.createElement('button');
-    const col = p.score == null ? '' : p.score >= 80 ? 'var(--ref)' : p.score >= 60 ? 'var(--warn)' : 'var(--bad)';
-    b.innerHTML = `${p.name}${p.score == null ? '' : `<b style="color:${col}">${p.score}</b>`}`;
-    b.onclick = () => { F.t = p.a / F.user.fps; setPlaying(false); };
-    host.appendChild(b);
-  }
+  const single = R().single, s = R().score; $('scoreNum').hidden = single;
+  $('sportLabel').textContent = `${R().sport.name}${F.example ? ', built-in example' : ''}`;
+  $('scoreText').textContent = single ? 'Your form in 3D' : s >= 85 ? 'Very close to the correct form' : s >= 70 ? 'Good, with a few things to fix' : s >= 50 ? 'Getting there. Start with the first fix' : 'Big differences. Take one fix at a time';
+  if (!single) { const t0 = performance.now(), run = (n) => { const u = Math.min(1, (n - t0) / 900); $('scoreNum').textContent = Math.round(s * (1 - (1 - u) ** 4)); if (u < 1) requestAnimationFrame(run); }; $('scoreNum').textContent = s; requestAnimationFrame(run); }
+  const host = $('phaseScores'); host.innerHTML = ''; if (single) return;
+  phasesOf().forEach((p) => { const b = document.createElement('button'); b.innerHTML = `<span>${p.name}</span><span class="pbar"><i class="${grade(p.score)}" style="width:${p.score}%"></i></span><span class="num">${p.score}</span>`; b.onclick = () => { setPlaying(false); seek(p.a / F.user.fps); }; host.append(b); });
 }
-
-const CAM_FOR = { knee: 'side', hip: 'side', fwdLean: 'side', elbow: 'side', shoulder: 'front', sideLean: 'front', stance: 'front', turn: 'top', head: 'front', tempo: null };
+const CAM = { knee: 'side', hip: 'side', fwdLean: 'side', elbow: 'three', shoulder: 'front', sideLean: 'front', stance: 'front', turn: 'top', head: 'front' };
 function renderIssues() {
-  const host = $('issues');
-  host.innerHTML = '';
-  if (R().single) {
-    host.innerHTML = '<div class="no-issues">Add a <b>correct-form</b> video (a pro, a coach, or your own best attempt) to get personal fixes. For now you can spin your 3D form around and step through it frame by frame.</div>';
-    $('goodBox').hidden = true;
-    return;
-  }
-  if (!R().issues.length) host.innerHTML = '<div class="no-issues">🎉 No big differences found. Your form matches the reference closely.</div>';
+  const host = $('issues'); host.innerHTML = '';
+  if (R().single) { host.innerHTML = '<p class="empty">Add a correct-form video to get fixes. Until then, spin your body around, step through it, and tap any joint to read its angle.</p>'; $('goodBox').hidden = true; return; }
+  if (!R().issues.length) { host.innerHTML = '<p class="empty">No big differences found. You match the correct form closely.</p>'; $('fixNav').hidden = true; }
   R().issues.forEach((it, k) => {
-    const card = document.createElement('div');
-    card.className = 'issue';
-    card.innerHTML = `<div class="num">${k + 1}</div><div class="t">${it.title}</div><div class="tip">${it.tip}</div>
-      <div class="meta"><span class="fine">${it.detail || ''}</span><button class="show">👁 Show me</button></div>`;
-    card.querySelector('.show').onclick = () => showIssue(k);
-    host.appendChild(card);
+    const d = document.createElement('div'), deg = it.user != null && it.metric.kind !== 'stance'; d.className = 'fix'; let g = '';
+    if (it.user != null) { const u = it.metric.kind === 'turn' ? Math.abs(it.user) : it.user, r = it.metric.kind === 'turn' ? Math.abs(it.ref) : it.ref, lean = /Lean/.test(it.metric.kind), lo = lean ? -60 : 0, hi = it.metric.kind === 'stance' ? 4 : lean ? 60 : it.metric.kind === 'turn' ? 100 : 180, x = (v) => Math.max(0, Math.min(100, (100 * (v - lo)) / (hi - lo))), f = (v) => (deg ? `${Math.round(v)}°` : `${v.toFixed(1)} hip widths`);
+      g = `<div class="gauge"><div class="g"><span class="span" style="left:${Math.min(x(u), x(r))}%;width:${Math.abs(x(u) - x(r))}%"></span><span class="m" style="left:${x(u)}%"></span><span class="m r" style="left:${x(r)}%"></span></div><div class="t"><span>You <b>${f(u)}</b></span><span>Correct <b>${f(r)}</b></span></div></div>`; }
+    d.innerHTML = `<button aria-expanded="false"><span class="num">${k + 1}</span><span>${it.title}</span>${icon('right')}</button><div class="more"><div><p class="tip">${it.tip}</p>${g}<div class="acts"><button class="btn quiet" data-a="fix">${icon('body')}Show me the fix</button></div></div></div>`;
+    d.firstChild.onclick = () => (F.issue === k ? openIssue(-1) : openIssue(k)); d.querySelector('[data-a=fix]').onclick = () => { openIssue(k); if (innerWidth <= 960) $('stage3d').scrollIntoView({ behavior: 'smooth', block: 'start' }); }; host.append(d);
   });
-  const good = R().strengths || [];
-  $('goodBox').hidden = !good.length;
-  $('goodList').innerHTML = good.map((g) => `<li>${g}</li>`).join('');
+  const good = R().strengths || []; $('goodBox').hidden = !good.length; $('goodList').innerHTML = good.map((g) => `<li>${icon('check')}${g.replace('the reference', 'the correct form')}</li>`).join('');
 }
-function showIssue(k) {
-  const it = R().issues[k];
-  F.activeIssue = k;
-  document.querySelectorAll('.issue').forEach((c, j) => c.classList.toggle('active', j === k));
-  if (it.metric.kind === 'tempo') {
-    F.t = R().U.range[0] / F.user.fps; setPlaying(true);
-    toast('Watch the timing: both start together');
-  } else {
-    setPlaying(false);
-    F.t = it.frame / F.user.fps;
-    if (F.view !== 'overlay') setView('overlay');
-  }
-  const cam = CAM_FOR[it.metric.kind];
-  if (cam) F.stage.view(cam, F.stageData.facing, F.stageData.across);
-  for (const j of it.metric.joints || [it.metric.joint]) if (j >= 0) F.stage.pulseJoint(j);
-  if (window.innerWidth < 980) $('stage3d').scrollIntoView({ behavior: 'smooth', block: 'start' });
+function openIssue(k) {
+  F.issue = k; document.querySelectorAll('.fix').forEach((c, j) => { c.classList.toggle('open', j === k); c.firstChild.setAttribute('aria-expanded', j === k); });
+  if (k < 0) { F.coach = 0; setMorph(0); selectJoint(-1); return; }
+  const it = R().issues[k], kind = it.metric.kind;
+  if (kind === 'tempo') { selectJoint(-1); setView('side'); cam('front'); F.t = R().U.range[0] / F.user.fps; setPlaying(true); return; }
+  setPlaying(false); if (F.view !== 'overlay') setView('overlay'); seek(it.frame / F.user.fps); F.coach = 1e-3;
+  const j = it.metric.joints?.[0] ?? it.metric.joint; selectJoint(PICK.includes(j) ? j : -1); cam(CAM[kind] || 'three');
 }
+const go = (d) => { const n = R().issues.length; if (n) openIssue(((F.issue < 0 ? (d > 0 ? -1 : 0) : F.issue) + d + n) % n); };
+$('prevFix').onclick = () => go(-1); $('nextFix').onclick = () => go(1);
 
 function renderTempo() {
-  const box = $('tempoBox');
-  const tp = R().tempo;
-  if (!tp) { box.hidden = true; return; }
-  const names = R().sport.phases;
-  const max = Math.max(tp.you[0] + tp.you[1], tp.ref[0] + tp.ref[1]) || 1;
-  const bar = (lab, v) => `<div class="tb"><span>${lab}</span><div class="track"><div class="p1" style="width:${(100 * v[0]) / max}%"></div><div class="p2" style="width:${(100 * v[1]) / max}%"></div></div></div>`;
-  box.innerHTML = `<b>⏱ Tempo</b> <span class="fine">blue = ${names[1].toLowerCase()} (${tp.you[0].toFixed(2)} s vs ${tp.ref[0].toFixed(2)} s) · yellow = ${names[3].toLowerCase()}</span>
-    <div class="bars">${bar('You', tp.you)}${bar('Reference', tp.ref)}</div>`;
-  box.hidden = false;
+  const box = $('tempoBox'), tp = R().tempo; box.hidden = !tp; if (!tp) return;
+  const max = Math.max(tp.you[0] + tp.you[1], tp.ref[0] + tp.ref[1]) || 1, bar = (l, v) => `<div class="tb"><span>${l}</span><div><i style="width:${(100 * v[0]) / max}%">${v[0].toFixed(2)} s</i><i style="width:${(100 * v[1]) / max}%">${v[1].toFixed(2)} s</i></div></div>`;
+  box.innerHTML = `<h2>Timing</h2><p class="dim small" style="margin-top:6px">Green is the time up to ${R().sport.phases[2].toLowerCase()}, grey is the time after.</p>${bar('You', tp.you)}${bar('Correct', tp.ref)}`;
 }
 
 function renderTable() {
   const res = R();
-  const phases = res.phases || res.U.phases.map(([a, b], k) => ({ name: res.sport.phases[k], a, b }));
+  const phases = phasesOf();
   const rows = METRICS.map((mt) => {
     const cells = phases.map((p) => {
       let su = 0, sr = 0, c = 0;
@@ -457,19 +286,17 @@ function renderTable() {
         if (!res.single) { const mr = res.R.m[Math.round(res.map[i])]; sr += mt.kind === 'turn' ? Math.abs(mr.turn) : mr[mt.key]; }
         c++;
       }
-      if (!c) return '<td>–</td>';
+      if (!c) return '<td>-</td>';
       const f = (v) => (mt.kind === 'stance' ? (v / c).toFixed(1) : `${Math.round(v / c)}°`);
       if (res.single) return `<td>${f(su)}</td>`;
       const off = Math.abs(su / c - sr / c) >= mt.thr;
-      return `<td class="${off ? 'off' : ''}">${f(su)} <span class="fine">/ ${f(sr)}</span></td>`;
+      return `<td class="${off ? 'off' : ''}">${f(su)} <span class="dim">/ ${f(sr)}</span></td>`;
     }).join('');
     const label = { knee: 'Knee bend', hip: 'Hip angle', elbow: 'Elbow', shoulder: 'Arm raise', fwdLean: 'Forward lean', sideLean: 'Side tilt', turn: 'Shoulder turn', stance: 'Stance width' }[mt.kind];
     const side = mt.key[0] === 'l' && mt.kind !== 'stance' ? ' (L)' : mt.key[0] === 'r' ? ' (R)' : '';
     return `<tr><td>${label}${side}</td>${cells}</tr>`;
   }).join('');
-  $('table').innerHTML = `<div class="fine">${res.single ? 'Your average in each phase.' : 'You / reference, average in each phase. Red = needs work.'}</div>
+  $('table').innerHTML = `<div class="dim">${res.single ? 'Your average in each phase.' : 'You / correct, averaged over each phase. Orange needs work.'}</div>
     <table class="mt"><tr><th></th>${phases.map((p) => `<th>${p.name}</th>`).join('')}</tr>${rows}</table>`;
 }
 
-// "Add to Home Screen" / offline shell
-if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});

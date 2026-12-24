@@ -84,21 +84,29 @@ function toArrays(res) {
 
 // FAST: play the video (slowed down) and analyse every frame as it is shown.
 // Needs the video to be visible on screen. Returns null if the browser can't do it.
-async function captureByPlaying(video, lm, fps, n, onTick) {
+async function captureByPlaying(video, lm, fps, n, onTick, stop) {
   if (!video.requestVideoFrameCallback) return null;
   const dur = video.duration;
   const samples = [];
   video.pause();
   video.muted = true;
   await seekTo(video, 0);
-  video.playbackRate = fps > 24 ? 0.5 : 0.75;
+  // time the AI on this device, then play slowly enough that it sees every frame
+  let ms = 0;
+  for (let i = 0; i < 5; i++) { lastTs += 34; const t0 = performance.now(); try { lm.detectForVideo(video, lastTs); } catch (e) { console.warn(e); } if (i > 1) ms = Math.max(ms, performance.now() - t0); }
+  captureByPlaying.ms = ms;
+  if (ms > 170) return null; // slow device: stepping frame by frame is more reliable
+  video.playbackRate = Math.max(0.1, Math.min(0.75, 1000 / ((ms * 1.25 + 10) * fps)));
+  let lastMedia = -1;
   await new Promise((resolve) => {
     let done = false, lastSeen = performance.now();
     const finish = () => { if (!done) { done = true; clearInterval(dog); video.pause(); resolve(); } };
     const onVF = (now, meta) => {
       if (done) return;
+      if (stop?.()) return finish();
       lastSeen = performance.now();
-      lastTs += 34; // MediaPipe needs ever-increasing timestamps
+      lastTs += lastMedia >= 0 ? Math.max(1, Math.round((meta.mediaTime - lastMedia) * 1000)) : 34; // real time between frames
+      lastMedia = meta.mediaTime;
       let res = null;
       try { res = lm.detectForVideo(video, lastTs); } catch (e) { console.warn(e); }
       const smp = { t: meta.mediaTime, ...toArrays(res) };
@@ -114,62 +122,63 @@ async function captureByPlaying(video, lm, fps, n, onTick) {
     video.play().catch(finish);
   });
   video.playbackRate = 1;
-  if (samples.length < n * 0.35) return null; // too few frames: not reliable
+  if (!samples.length) return null;
   samples.sort((x, y) => x.t - y.t);
-  const frames = new Array(n).fill(null), world = new Array(n).fill(null);
+  const frames = new Array(n).fill(null), world = new Array(n).fill(null), have = new Array(n).fill(false);
   let j = 0;
   for (let i = 0; i < n; i++) {
     const t = i / fps;
     while (j + 1 < samples.length && Math.abs(samples[j + 1].t - t) <= Math.abs(samples[j].t - t)) j++;
-    if (Math.abs(samples[j].t - t) <= 1.5 / fps) { frames[i] = samples[j].img; world[i] = samples[j].world; }
+    if (Math.abs(samples[j].t - t) <= 0.75 / fps) { have[i] = true; frames[i] = samples[j].img; world[i] = samples[j].world; }
   }
-  return { frames, world };
+  return { frames, world, have };
 }
 
 // Capture the pose in every frame of the video.
 // Returns { fps, aspect, frames, world, duration }
 //   frames: [Float32Array(33*4) | null]  image coords (x,y in 0..1, z, visibility)
 //   world:  [Float32Array(33*4) | null]  real 3D coords in metres, hips at origin
-export async function capturePoses(video, { fps = 20, kind = 'full', onProgress, onFrame, label = 'Capturing moves', fast = false } = {}) {
+export async function capturePoses(video, { fps = 20, kind = 'full', onProgress, onFrame, label = 'Capturing moves', fast = false, stop } = {}) {
   onProgress?.(0, 'Loading the AI body tracker…');
   const lm = await getLandmarker(kind);
   const dur = video.duration;
   const n = Math.max(1, Math.floor(dur * fps));
   const aspect = video.videoWidth / video.videoHeight;
-  let frames = null, world = null;
+  let frames = null, world = null, have = null;
   if (fast) {
     let k = 0;
     const got = await captureByPlaying(video, lm, fps, n, (f, img) => {
       if (k++ % 3 === 0) { onProgress?.(f, `${label}… ${Math.round(100 * f)}%`); onFrame?.(img, aspect); }
-    });
-    if (got) ({ frames, world } = got);
+    }, stop);
+    if (stop?.()) throw new DOMException('Stopped', 'AbortError');
+    if (got) ({ frames, world, have } = got);
   }
-  if (!frames) {
-    // SLOW but always works: jump to each frame
-    frames = new Array(n).fill(null);
-    world = new Array(n).fill(null);
+  frames ??= new Array(n).fill(null); world ??= new Array(n).fill(null); have ??= new Array(n).fill(false);
+  // step to any stretch the playback missed (single missed frames are filled in from their neighbours)
+  const todo = []; for (let i = 0; i < n; i++) if (!have[i] && (!have[i - 1] || !have[i + 1])) todo.push(i);
+  capturePoses.stats = { n, missed: todo.length, ms: captureByPlaying.ms };
+  if (todo.length) {
     video.pause();
-    for (let i = 0; i < n; i++) {
-      await seekTo(video, Math.min(dur - 0.001, i / fps));
-      lastTs += Math.round(1000 / fps);
+    for (let q = 0; q < todo.length; q++) {
+      const i = todo[q];
+      if (stop?.()) throw new DOMException('Stopped', 'AbortError');
+      await seekTo(video, Math.min(dur - 0.001, (i + 0.5) / fps));
+      lastTs += q && todo[q - 1] === i - 1 ? Math.round(1000 / fps) : 400;
       let res = null;
       try { res = lm.detectForVideo(video, lastTs); } catch (e) { console.warn(e); }
       const r = toArrays(res);
       frames[i] = r.img; world[i] = r.world;
-      if (i % 3 === 0) {
-        onProgress?.(i / n, `${label}… ${Math.round((100 * i) / n)}%`);
-        onFrame?.(frames[i], aspect);
-      }
+      if (q % 3 === 0) { onProgress?.(todo.length === n ? i / n : 0.96 + (0.04 * q) / todo.length, `${label}… ${Math.round((100 * i) / n)}%`); onFrame?.(frames[i], aspect); }
     }
   }
   fillAndSmooth(frames);
-  fillAndSmooth(world);
+  fillAndSmooth(world, [0, 0.12, 0.76, 0.12, 0]); // light touch: motion3d.js does the real smoothing
   onProgress?.(1, 'Done');
   return { fps, aspect, frames, world, duration: dur };
 }
 
 // Fill short gaps (≤0.5 s) and smooth jitter with a small Gaussian.
-function fillAndSmooth(frames) {
+function fillAndSmooth(frames, w = [0.06, 0.24, 0.4, 0.24, 0.06]) {
   const n = frames.length;
   // gap fill by linear interpolation
   let i = 0;
@@ -188,7 +197,6 @@ function fillAndSmooth(frames) {
     }
     i = j;
   }
-  const w = [0.06, 0.24, 0.4, 0.24, 0.06];
   const src = frames.map((f) => (f ? f.slice() : null));
   for (let k = 0; k < n; k++) {
     if (!src[k]) continue;
@@ -219,55 +227,20 @@ export function poseAt(cap, t) {
   return out;
 }
 
-const COLORS = { L: '#4fd1ff', R: '#ff6b9a', C: '#e8e8f0' };
+const COLORS = { L: '#e6f23a', R: '#ff6a3d', C: '#ffffff' };
 
-// Draw a stick figure. box = {x,y,w,h} area of the canvas the video occupies.
-export function drawSkeleton(ctx, pose, box, { mirror = false, glow = 0, lineScale = 1, fit = false, aspect = 1 } = {}) {
+// Draw thin body lines over the video. box = {x,y,w,h} area of the canvas the video occupies.
+export function drawSkeleton(ctx, pose, box, { mirror = false, glow = 0, lineScale = 1, color = null } = {}) {
   if (!pose) return;
-  let mapX, mapY;
-  if (fit) {
-    // centre & scale the body to fill the box (for thumbnails / stick-only view)
-    let minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
-    for (let k = 0; k < N_LM; k++) {
-      if (k > 0 && k < 11) continue;
-      const x = pose[k * 4] * aspect, y = pose[k * 4 + 1];
-      minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y);
-    }
-    const hy = maxY - minY, hx = maxX - minX;
-    const s = 0.8 * Math.min(box.h / (hy * 1.15 || 1), box.w / (hx || 1));
-    const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2 - hy * 0.05;
-    mapX = (x) => box.x + box.w / 2 + (x * aspect - cx) * s * (mirror ? -1 : 1);
-    mapY = (y) => box.y + box.h / 2 + (y - cy) * s;
-  } else {
-    mapX = (x) => box.x + (mirror ? 1 - x : x) * box.w;
-    mapY = (y) => box.y + y * box.h;
-  }
-  const P = (k) => [mapX(pose[k * 4]), mapY(pose[k * 4 + 1])];
-  const base = Math.max(2, Math.min(box.w, box.h) / 70) * lineScale;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  if (glow > 0) { ctx.shadowColor = '#fff'; ctx.shadowBlur = 18 * glow; }
-  for (const [a, b, side] of BONES) {
+  const P = (k) => [box.x + (mirror ? 1 - pose[k * 4] : pose[k * 4]) * box.w, box.y + pose[k * 4 + 1] * box.h];
+  const base = Math.max(1.5, Math.min(box.w, box.h) / 130) * lineScale * (1 + 0.5 * glow);
+  ctx.lineCap = ctx.lineJoin = 'round';
+  for (const pass of [0, 1]) for (const [a, b, side] of BONES) {
     const [x1, y1] = P(a), [x2, y2] = P(b);
-    ctx.strokeStyle = COLORS[side];
-    ctx.lineWidth = base * (1 + 0.6 * glow);
+    ctx.strokeStyle = pass ? color || COLORS[side] : 'rgba(6,26,20,.55)'; ctx.lineWidth = pass ? base : base * 2.4;
     ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
   }
-  // head
-  const [sx1, sy1] = P(11), [sx2, sy2] = P(12);
-  const [nx, ny] = P(0);
-  const shoulderW = Math.hypot(sx1 - sx2, sy1 - sy2);
-  const r = Math.max(base * 2, shoulderW * 0.32);
-  ctx.strokeStyle = COLORS.C;
-  ctx.lineWidth = base;
-  ctx.beginPath(); ctx.arc(nx, ny, r, 0, Math.PI * 2); ctx.stroke();
-  // neck
-  ctx.beginPath(); ctx.moveTo((sx1 + sx2) / 2, (sy1 + sy2) / 2); ctx.lineTo(nx, ny + r); ctx.stroke();
-  // joints
-  ctx.fillStyle = '#fff';
-  for (const k of [13, 14, 15, 16, 25, 26, 27, 28]) {
-    const [x, y] = P(k);
-    ctx.beginPath(); ctx.arc(x, y, base * 0.9, 0, Math.PI * 2); ctx.fill();
+  for (const k of [11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28]) {
+    const [x, y] = P(k); ctx.beginPath(); ctx.arc(x, y, base * 1.5, 0, 7); ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = base * 0.6; ctx.strokeStyle = '#0b2a20'; ctx.stroke();
   }
-  ctx.shadowBlur = 0;
 }

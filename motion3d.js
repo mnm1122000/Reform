@@ -5,26 +5,28 @@
 //                scores them, splits into phases and writes plain-words fixes
 //  4. aligner:   puts both skeletons on one stage (same size, same facing, feet on the floor)
 
+import { V, SEG, fk, rebuild } from './human.js';
+
 // ---------- sports ----------
 export const SPORTS = {
-  golf: { name: 'Golf swing', emoji: '⛳', event: 'wristSpeed', phases: ['Address', 'Backswing', 'Impact', 'Follow-through'],
+  golf: { name: 'Golf swing', event: 'wristSpeed', phases: ['Address', 'Backswing', 'Impact', 'Follow-through'],
     weights: { fwdLean: 1.6, turn: 1.6, lElbow: 1.3, rElbow: 1.3, lKnee: 1.2, rKnee: 1.2 } },
-  bowling: { name: 'Bowling', emoji: '🎳', event: 'wristSpeed', phases: ['Stance', 'Approach & swing', 'Release', 'Follow-through'],
+  bowling: { name: 'Bowling', event: 'wristSpeed', phases: ['Stance', 'Approach & swing', 'Release', 'Follow-through'],
     weights: { fwdLean: 1.4, lKnee: 1.3, rKnee: 1.3, lHip: 1.2, rHip: 1.2 } },
-  badminton: { name: 'Badminton', emoji: '🏸', event: 'wristSpeed', phases: ['Ready', 'Preparation', 'Contact', 'Follow-through'],
+  badminton: { name: 'Badminton', event: 'wristSpeed', phases: ['Ready', 'Preparation', 'Contact', 'Follow-through'],
     weights: { lShoulder: 1.4, rShoulder: 1.4, lElbow: 1.4, rElbow: 1.4, turn: 1.3 } },
-  tennis: { name: 'Tennis / padel', emoji: '🎾', event: 'wristSpeed', phases: ['Ready', 'Preparation', 'Contact', 'Follow-through'],
+  tennis: { name: 'Tennis / padel', event: 'wristSpeed', phases: ['Ready', 'Preparation', 'Contact', 'Follow-through'],
     weights: { lShoulder: 1.3, rShoulder: 1.3, lElbow: 1.3, rElbow: 1.3, turn: 1.5 } },
-  basketball: { name: 'Basketball shot', emoji: '🏀', event: 'wristSpeed', phases: ['Set', 'Dip & rise', 'Release', 'Follow-through'],
+  basketball: { name: 'Basketball shot', event: 'wristSpeed', phases: ['Set', 'Dip & rise', 'Release', 'Follow-through'],
     weights: { lElbow: 1.4, rElbow: 1.4, lKnee: 1.3, rKnee: 1.3, lShoulder: 1.3, rShoulder: 1.3 } },
-  football: { name: 'Football kick', emoji: '⚽', event: 'ankleSpeed', phases: ['Approach', 'Plant & backswing', 'Contact', 'Follow-through'],
+  football: { name: 'Football kick', event: 'ankleSpeed', phases: ['Approach', 'Plant & backswing', 'Contact', 'Follow-through'],
     weights: { lKnee: 1.5, rKnee: 1.5, lHip: 1.5, rHip: 1.5, sideLean: 1.2 } },
-  squat: { name: 'Squat / lifting', emoji: '🏋️', event: 'hipLow', phases: ['Start', 'Lowering', 'Bottom', 'Rising'],
+  squat: { name: 'Squat / lifting', event: 'hipLow', phases: ['Start', 'Lowering', 'Bottom', 'Rising'],
     weights: { lKnee: 1.6, rKnee: 1.6, lHip: 1.6, rHip: 1.6, fwdLean: 1.6, lElbow: 0.3, rElbow: 0.3, lShoulder: 0.4, rShoulder: 0.4 } },
-  running: { name: 'Running', emoji: '🏃', event: 'ankleSpeed', phases: ['Start', 'Drive', 'Peak', 'Recovery'],
+  running: { name: 'Running', event: 'ankleSpeed', phases: ['Start', 'Drive', 'Peak', 'Recovery'],
     weights: { lKnee: 1.3, rKnee: 1.3, fwdLean: 1.3 } },
-  dance: { name: 'Dance move', emoji: '💃', event: 'wristSpeed', phases: ['Start', 'Build-up', 'Hit', 'Finish'], weights: {} },
-  other: { name: 'Any movement', emoji: '✨', event: 'wristSpeed', phases: ['Start', 'Build-up', 'Key moment', 'Finish'], weights: {} },
+  dance: { name: 'Dance move', event: 'wristSpeed', phases: ['Start', 'Build-up', 'Hit', 'Finish'], weights: {} },
+  other: { name: 'Any movement', event: 'wristSpeed', phases: ['Start', 'Build-up', 'Key moment', 'Finish'], weights: {} },
 };
 
 // MediaPipe landmark ids
@@ -53,89 +55,176 @@ const median = (arr) => { const s = arr.filter(Number.isFinite).sort((x, y) => x
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
 // ---------- 1. capture -> 3D body ----------
+// The AI gives 33 rough points per frame: limbs change length, depth wobbles, feet slide.
+// This turns them into a real body: fixed bone lengths, depth worked out from how long each
+// limb looks in the picture, knees that only bend the right way, feet that stay planted.
+const LIMBS = [['uarm', 0, 11, 13, 'uarm'], ['uarm', 1, 12, 14, 'uarm'], ['farm', 0, 13, 15, 'farm'], ['farm', 1, 14, 16, 'farm'],
+  ['thigh', 0, 23, 25, 'thigh'], ['thigh', 1, 24, 26, 'thigh'], ['shank', 0, 25, 27, 'shank'], ['shank', 1, 26, 28, 'shank']];
+const gaussAt = (n, i, sigma, read, weight) => { // weighted gaussian average of vectors around frame i
+  const r = Math.ceil(sigma * 2.5); let s = [0, 0, 0], w = 0;
+  for (let j = Math.max(0, i - r); j <= Math.min(n - 1, i + r); j++) { const v = read(j); if (!v) continue; const k = Math.exp(-((j - i) ** 2) / (2 * sigma * sigma)) * (weight ? weight(j) : 1); s = V.mad(s, v, k); w += k; }
+  return w > 0 ? V.mul(s, 1 / w) : null;
+};
+const gauss1 = (a, sigma) => { const r = Math.ceil(sigma * 2.5), n = a.length, out = new Float32Array(n); for (let i = 0; i < n; i++) { let s = 0, w = 0; for (let j = Math.max(0, i - r); j <= Math.min(n - 1, i + r); j++) { const k = Math.exp(-((j - i) ** 2) / (2 * sigma * sigma)); s += a[j] * k; w += k; } out[i] = s / w; } return out; };
+
 export function buildBody(cap, { mirror = false } = {}) {
-  const n = cap.world.length;
-  const frames = new Array(n).fill(null);
+  const n = cap.world.length, fps = cap.fps;
+  const seen = cap.world.map((w, i) => !!w && !!cap.frames[i]);
+  const valid = seen.some(Boolean);
+  if (!valid) return { n, fps, frames: new Array(n).fill(null), root: [], H: 1, mirror, valid };
+  // our axes: x right, y up, z toward the viewer. img is in units of picture height.
+  const world = [], img = [], vis = [];
   for (let i = 0; i < n; i++) {
-    const w = cap.world[i];
-    if (!w) continue;
-    const P = new Float32Array(99);
+    if (!seen[i]) { world.push(null); img.push(null); vis.push(null); continue; }
+    const w = cap.world[i], f = cap.frames[i], W = [], I = [], Q = [];
     for (let k = 0; k < 33; k++) {
-      const s = mirror ? MIRROR[k] : k;
-      // MediaPipe world: x right, y down, z away from camera  ->  ours: x right, y up, z toward viewer
-      P[k * 3] = (mirror ? -1 : 1) * w[s * 4];
-      P[k * 3 + 1] = -w[s * 4 + 1];
-      P[k * 3 + 2] = -w[s * 4 + 2];
+      const s = mirror ? MIRROR[k] : k, m = mirror ? -1 : 1;
+      W.push([m * w[s * 4], -w[s * 4 + 1], -w[s * 4 + 2]]); I.push([m * f[s * 4] * cap.aspect, -f[s * 4 + 1], 0]); Q.push(f[s * 4 + 3] ?? 1);
     }
-    frames[i] = P;
+    world.push(W); img.push(I); vis.push(Q);
   }
-  // fill missing frames with the nearest captured one
-  let last = null;
-  for (let i = 0; i < n; i++) { if (frames[i]) last = frames[i]; else if (last) frames[i] = last; }
-  last = null;
-  for (let i = n - 1; i >= 0; i--) { if (frames[i]) last = frames[i]; else if (last) frames[i] = last; }
-  const valid = frames.some(Boolean);
-
-  // Straighten camera tilt: on average the line from the ankles to the hips points straight up.
-  // (Phones filmed from low or high angles otherwise make the whole body lean.)
+  // the tracker sometimes swaps left and right for a few frames: swap those back
   {
-    let ux = 0, uy = 0, uz = 0;
-    for (const P of frames) {
-      if (!P) continue;
-      const v = norm(sub(mid(g(P, J.lHip), g(P, J.rHip)), mid(g(P, J.lAn), g(P, J.rAn))));
-      ux += v[0]; uy += v[1]; uz += v[2];
-    }
-    const u = norm([ux, uy, uz]);
-    const ang = Math.acos(clamp(u[1], -1, 1));
-    if (ang > 0.01 && ang < (40 * Math.PI) / 180) {
-      const ax = norm(cross(u, [0, 1, 0]));
-      const c = Math.cos(ang), s = Math.sin(ang), t = 1 - c;
-      const [x, y, z] = ax;
-      const Rm = [t * x * x + c, t * x * y - s * z, t * x * z + s * y, t * x * y + s * z, t * y * y + c, t * y * z - s * x, t * x * z - s * y, t * y * z + s * x, t * z * z + c];
-      const done = new Set();
-      for (const P of frames) {
-        if (!P || done.has(P)) continue; // gap frames share arrays; rotate each once
-        done.add(P);
-        for (let k = 0; k < 33; k++) {
-          const a = P[k * 3], b = P[k * 3 + 1], d = P[k * 3 + 2];
-          P[k * 3] = Rm[0] * a + Rm[1] * b + Rm[2] * d;
-          P[k * 3 + 1] = Rm[3] * a + Rm[4] * b + Rm[5] * d;
-          P[k * 3 + 2] = Rm[6] * a + Rm[7] * b + Rm[8] * d;
-        }
-      }
+    const cost = (A, B, sw) => { let s = 0; for (const k of [11, 12, 23, 24, 25, 26, 27, 28]) s += V.len(sub(A[k], B[sw ? MIRROR[k] : k])); return s; };
+    let prev = null, run = [];
+    const flip = (i) => { for (const a of [world, img, vis]) { const o = a[i]; a[i] = o.map((_, k) => o[MIRROR[k]]); } };
+    for (let i = 0; i < n; i++) {
+      if (!world[i]) continue;
+      if (prev && cost(world[prev.i], world[i], true) < 0.45 * cost(world[prev.i], world[i], false) && run.length < fps * 0.3) { run.push(i); continue; }
+      if (run.length && run.length < fps * 0.3) run.forEach(flip);
+      run = []; prev = { i };
     }
   }
+  // size: how the AI's metres and the picture relate to our standard body
+  const bodyLen = (W) => (V.len(sub(W[23], W[25])) + V.len(sub(W[25], W[27])) + V.len(sub(W[24], W[26])) + V.len(sub(W[26], W[28]))) / 2 + V.len(sub(mid(W[11], W[12]), mid(W[23], W[24])));
+  const std = SEG.thigh + SEG.shank + SEG.torso;
+  const k3 = std / (median(world.filter(Boolean).map(bodyLen)) || std);
+  const sRaw = new Float32Array(n); let ls = 0;
+  for (let i = 0; i < n; i++) {
+    if (world[i]) { let a = 0, b = 0; for (const [p, q] of [[11, 23], [12, 24], [23, 25], [24, 26], [25, 27], [26, 28], [11, 13], [12, 14]]) { const u = sub(world[i][q], world[i][p]), v = sub(img[i][q], img[i][p]); a += u[0] * v[0] + u[1] * v[1]; b += v[0] * v[0] + v[1] * v[1]; } if (b > 1e-6 && a > 0) ls = (k3 * a) / b; }
+    sRaw[i] = ls;
+  }
+  { const first = sRaw.find((x) => x > 0) || 1; for (let i = 0; i < n && !sRaw[i]; i++) sRaw[i] = first; }
+  const scale = gauss1(sRaw, fps * 0.35); // metres per picture height
 
-  // body size (torso + leg) in metres
-  const sizes = [], scales = [];
-  for (let i = 0; i < n; i++) {
-    const P = frames[i];
-    if (!P) continue;
-    const hipM = mid(g(P, J.lHip), g(P, J.rHip)), shM = mid(g(P, J.lSh), g(P, J.rSh));
-    const leg = (len(sub(g(P, J.lHip), g(P, J.lKn))) + len(sub(g(P, J.lKn), g(P, J.lAn))) +
-      len(sub(g(P, J.rHip), g(P, J.rKn))) + len(sub(g(P, J.rKn), g(P, J.rAn)))) / 2;
-    const torso = len(sub(shM, hipM));
-    sizes.push(torso + leg);
-    const img = cap.frames[i];
-    if (img) {
-      const ix = (k) => img[k * 4] * cap.aspect, iy = (k) => img[k * 4 + 1];
-      const it = Math.hypot((ix(11) + ix(12)) / 2 - (ix(23) + ix(24)) / 2, (iy(11) + iy(12)) / 2 - (iy(23) + iy(24)) / 2);
-      if (it > 0.01) scales.push(torso / it);
+  // direction of a limb: sideways and up from the picture, depth from its known real length
+  const lift = (i, a, b, L) => {
+    const w = V.norm(sub(b(world[i]), a(world[i]))), p = V.mul(sub(b(img[i]), a(img[i])), scale[i] / L);
+    const flat = Math.min(1, p[0] * p[0] + p[1] * p[1]);
+    const z = Math.sqrt(1 - flat) * (Math.abs(w[2]) < 0.12 ? w[2] / 0.12 : Math.sign(w[2]));
+    // a limb that looks almost full length is nearly flat to the camera: tiny errors would fake a bend, so trust the AI's depth there
+    const t = clamp((0.92 - flat) / 0.4, 0, 1), k = 0.5 * t;
+    return V.norm([0.7 * p[0] + 0.3 * w[0], 0.7 * p[1] + 0.3 * w[1], k * z + (1 - k) * w[2] * (0.8 + 0.2 * t)]);
+  };
+  const at = (k) => (A) => A[k], hipM = (A) => mid(A[23], A[24]), shM = (A) => mid(A[11], A[12]);
+  const raw = world.map((W, i) => {
+    if (!W) return null;
+    const D = { uarm: [], farm: [], thigh: [], shank: [], hand: [], handW: [], foot: [] }, q = vis[i];
+    for (const [name, s, a, b, seg] of LIMBS) D[name][s] = lift(i, at(a), at(b), SEG[seg]);
+    D.spine = lift(i, hipM, shM, SEG.torso);
+    D.hipX = V.norm(sub(W[23], W[24])); D.shX = V.norm(sub(W[11], W[12]));
+    const ear = mid(W[7], W[8]); D.neck = V.norm(V.add(V.norm(sub(ear, shM(W))), V.mul(D.spine, 0.35)));
+    D.headX = V.norm(sub(W[7], W[8])); D.headZ = V.norm(sub(W[0], ear));
+    for (let s = 0; s < 2; s++) {
+      D.hand[s] = V.norm(V.add(V.norm(sub(mid(W[19 + s], W[17 + s]), W[15 + s])), V.mul(D.farm[s], 0.6)));
+      D.handW[s] = V.norm(sub(W[19 + s], W[17 + s]), [0, 0, 1]); D.foot[s] = V.norm(sub(W[31 + s], W[29 + s]), [0, 0, 1]);
+    }
+    D.conf = { uarm: [q[13], q[14]], farm: [q[15], q[16]], hand: [q[15], q[16]], handW: [q[15], q[16]], thigh: [q[25], q[26]], shank: [q[27], q[28]], foot: [q[31], q[32]] };
+    return D;
+  });
+  // steady it: drop one-frame spikes, then smooth each limb only as much as it needs,
+  // leaning on frames where the AI could actually see it
+  const f30 = fps / 30, SIG = { hipX: 2.2, shX: 1.6, spine: 1.8, neck: 2.4, headX: 3, headZ: 3, uarm: 0.95, farm: 0.85, hand: 1.6, handW: 3.2, thigh: 1.2, shank: 1.1, foot: 2 };
+  const clean = Array.from({ length: n }, () => ({ uarm: [], farm: [], thigh: [], shank: [], hand: [], handW: [], foot: [] }));
+  for (const key of Object.keys(SIG)) for (const s of ['hipX', 'shX', 'spine', 'neck', 'headX', 'headZ'].includes(key) ? [-1] : [0, 1]) {
+    const rd = (i) => (raw[i] ? (s < 0 ? raw[i][key] : raw[i][key][s]) : null);
+    const spike = (i) => { const v = rd(i), a = rd(i - 1) || rd(i - 2), b = rd(i + 1) || rd(i + 2); if (!v || !a || !b) return false; const m = V.norm(V.add(a, b)); return dot(a, b) > 0.9 && dot(v, m) < 0.8; };
+    const bad = raw.map((_, i) => (i > 1 && i < n - 2 ? spike(i) : false));
+    const w = (i) => (bad[i] ? 0.02 : s < 0 ? 1 : 0.08 + (raw[i].conf[key]?.[s] ?? 1) ** 2);
+    let last = null;
+    for (let i = 0; i < n; i++) {
+      let v = gaussAt(n, i, SIG[key] * f30, rd, w);
+      v = v && V.len(v) > 0.15 ? V.norm(v) : last;
+      if (!v) { for (let j = i; j < n && !v; j++) v = rd(j); }
+      last = v; if (s < 0) clean[i][key] = v; else clean[i][key][s] = v;
     }
   }
-  const H = median(sizes) || 0.9;
-  // travel across the floor comes from the image (world landmarks are always hip-centred)
-  const sc = median(scales) || 1;
-  const root = new Array(n).fill(null).map(() => [0, 0]);
-  let x0 = null, y0 = null;
-  for (let i = 0; i < n; i++) {
-    const img = cap.frames[i];
-    if (!img) { if (i > 0) root[i] = root[i - 1].slice(); continue; }
-    const hx = ((img[23 * 4] + img[24 * 4]) / 2) * cap.aspect, hy = (img[23 * 4 + 1] + img[24 * 4 + 1]) / 2;
-    if (x0 == null) { x0 = hx; y0 = hy; }
-    root[i] = [(mirror ? -1 : 1) * (hx - x0) * sc, -(hy - y0) * sc];
+  // level the camera using frames where the legs are straight
+  {
+    const legsUp = (list) => V.norm(list.reduce((s, D) => V.add(s, V.mul(V.add(V.add(D.thigh[0], D.thigh[1]), V.add(D.shank[0], D.shank[1])), -1)), [0, 0, 0]));
+    const tall = clean.filter((D) => dot(D.thigh[0], D.shank[0]) > 0.94 && dot(D.thigh[1], D.shank[1]) > 0.94);
+    const up = legsUp(tall.length > n * 0.08 ? tall : clean), ang = Math.acos(clamp(up[1], -1, 1)), lim = tall.length > n * 0.08 ? 35 : 15;
+    if (ang > 0.01) {
+      // mostly forward/back tilt: phones are rarely held crooked, and a sideways lean is usually real
+      const flat = V.norm([up[0] * 0.25, up[1], up[2]]), a = Math.min(Math.acos(clamp(flat[1], -1, 1)), lim / DEG), ax = V.norm(cross(flat, [0, 1, 0]), [1, 0, 0]), c = Math.cos(a), s = Math.sin(a);
+      const rot = (v) => V.add(V.add(V.mul(v, c), V.mul(cross(ax, v), s)), V.mul(ax, dot(ax, v) * (1 - c)));
+      for (const D of clean) for (const key of Object.keys(SIG)) D[key] = Array.isArray(D[key][0]) ? D[key].map(rot) : rot(D[key]);
+    }
   }
-  return { n, fps: cap.fps, frames, root, H, mirror, valid };
+  const frames = clean.map((D) => { limits(D); flatFeet(D); return fk(D); });
+  const root = plantFeet(frames, clean, img, scale, fps);
+  return { n, fps, frames, root, H: SEG.torso + SEG.thigh + SEG.shank, mirror, valid, seen: seen.filter(Boolean).length / n };
+}
+
+// knees bend backward only, elbows and knees never fold through themselves
+function limits(D) {
+  for (let s = 0; s < 2; s++) {
+    const up = [0, 1, 0], hipF = V.norm(cross(D.hipX, up), [0, 0, 1]);
+    const ff = V.norm([D.foot[s][0], 0, D.foot[s][2]], hipF), fwd = V.norm(V.add(hipF, V.mul(ff, 0.7)), hipF);
+    // the ankle should sit behind the thigh line, never in front of it
+    const t = D.thigh[s], k = D.shank[s], side = V.norm(cross(t, fwd), D.hipX), front = V.norm(cross(side, t));
+    const f = dot(k, front);
+    if (f > 0.03) D.shank[s] = V.norm(V.mad(k, front, 0.03 - f), t);
+    for (const [a, b] of [['thigh', 'shank'], ['uarm', 'farm']]) {
+      const c = dot(D[a][s], D[b][s]), lim = Math.cos(152 / DEG);
+      if (c < lim) { const u = D[a][s], p = V.norm(V.mad(D[b][s], u, -c), [0, 0, 1]); D[b][s] = V.add(V.mul(u, lim), V.mul(p, Math.sqrt(1 - lim * lim))); }
+    }
+  }
+}
+
+// the foot carrying the weight sits flat; a lifted foot keeps its own angle
+function flatFeet(D) {
+  const drop = [0, 1].map((s) => D.thigh[s][1] * SEG.thigh + D.shank[s][1] * SEG.shank), low = Math.min(drop[0], drop[1]);
+  for (let s = 0; s < 2; s++) {
+    const t = clamp(1 - (drop[s] - low - 0.03) / 0.09, 0, 1), f = D.foot[s], h = Math.hypot(f[0], f[2]);
+    if (h > 0.3) D.foot[s] = V.norm([f[0], f[1] * (1 - 0.85 * t), f[2]], f);
+  }
+}
+
+// Works out where the hips are: standing foot stays put, jumps leave the floor.
+function plantFeet(frames, clean, img, scale, fps) {
+  const n = frames.length, SOLE = 0.013; // landmark height above the ground when flat
+  const low = (P, s) => Math.min(P[(29 + s) * 3 + 1], P[(31 + s) * 3 + 1]) - SOLE;
+  // how far the lowest foot rises in the picture = jump height
+  const footY = new Float32Array(n), hipX = new Float32Array(n);
+  let last = null;
+  for (let i = 0; i < n; i++) {
+    if (img[i]) last = i;
+    const I = img[last ?? img.findIndex(Boolean)];
+    footY[i] = Math.min(I[29][1], I[30][1], I[31][1], I[32][1]); hipX[i] = ((I[23][0] + I[24][0]) / 2) * scale[i];
+  }
+  const w = Math.round(fps * 0.8), air = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const near = Array.from(footY.subarray(Math.max(0, i - w), Math.min(n, i + w + 1))).sort((a, b) => a - b);
+    air[i] = Math.max(0, (footY[i] - near[Math.floor(near.length * 0.25)]) * scale[i] - 0.05);
+  }
+  const lift = gauss1(air, fps * 0.04);
+  const y = new Float32Array(n); for (let i = 0; i < n; i++) y[i] = -Math.min(low(frames[i], 0), low(frames[i], 1)) + lift[i];
+  const ys = gauss1(y, fps * 0.035);
+  // sideways: keep the supporting foot still, then pull gently back to what the picture shows
+  const X = new Float32Array(n), Z = new Float32Array(n);
+  let wt = 0.5;
+  for (let i = 1; i < n; i++) {
+    const A = frames[i - 1], B = frames[i], hl = low(B, 0), hr = low(B, 1);
+    const want = clamp(0.5 + (hr - hl) / 0.08, 0, 1); wt += (want - wt) * Math.min(1, 9 / fps); // 1 = left foot carries the weight
+    const mv = (s, c) => (B[(27 + s) * 3 + c] + B[(31 + s) * 3 + c] - A[(27 + s) * 3 + c] - A[(31 + s) * 3 + c]) / 2;
+    const ground = lift[i] > 0.01 ? 0 : 1;
+    X[i] = X[i - 1] - ground * (wt * mv(0, 0) + (1 - wt) * mv(1, 0)) + (1 - ground) * (hipX[i] - hipX[i - 1]);
+    Z[i] = Z[i - 1] - ground * (wt * mv(0, 2) + (1 - wt) * mv(1, 2));
+  }
+  const drift = new Float32Array(n); for (let i = 0; i < n; i++) drift[i] = hipX[i] - hipX[0] - X[i];
+  const dx = gauss1(drift, fps * 0.7), zl = gauss1(Z, fps * 1.2);
+  return Array.from({ length: n }, (_, i) => [X[i] + dx[i] - dx[0], ys[i], Z[i] - zl[i] * 0.8]);
 }
 
 // ---------- 2. per-frame measurements ----------
@@ -191,7 +280,7 @@ function speeds(body, ids) {
     const A = body.frames[i - 1], B = body.frames[i];
     if (!A || !B) continue;
     let s = 0;
-    for (const k of ids) s = Math.max(s, len(sub(addv(g(B, k), [body.root[i][0], body.root[i][1], 0]), addv(g(A, k), [body.root[i - 1][0], body.root[i - 1][1], 0]))));
+    for (const k of ids) s = Math.max(s, len(sub(addv(g(B, k), body.root[i]), addv(g(A, k), body.root[i - 1]))));
     out[i] = (s * body.fps) / body.H;
   }
   return smooth(out, 2);
@@ -228,7 +317,7 @@ export function keyEvent(body, range, kind) {
     let best = a, by = Infinity;
     for (let i = a; i <= b; i++) {
       const P = body.frames[i]; if (!P) continue;
-      const y = (P[J.lHip * 3 + 1] + P[J.rHip * 3 + 1]) / 2 + body.root[i][1] - Math.min(P[J.lAn * 3 + 1], P[J.rAn * 3 + 1]);
+      const y = body.root[i][1];
       if (y < by) { by = y; best = i; }
     }
     return best;
@@ -294,7 +383,7 @@ function adviceFor(mt, diff, phaseName, ru, rr) {
     case 'knee':
       return diff < 0
         ? { title: `${Is} too bent ${when}`, tip: `Straighten ${your} a little (about ${d} less bend).` }
-        : { title: `${Is} too straight ${when}`, tip: `Bend ${your} about ${d} more. Stay soft and athletic.` };
+        : { title: `${Is} too straight ${when}`, tip: `Bend ${your} about ${d} more.` };
     case 'hip':
       return diff < 0
         ? { title: `You fold too much at the hips ${when}`, tip: `Stand a bit taller: about ${d} less bend at the hips.` }
@@ -440,8 +529,8 @@ export function compare(user, ref, sportKey) {
       id: 'tempo', metric: { kind: 'tempo', joint: -4, name: 'tempo' }, phase: sport.phases[1], phaseIndex: 1, frame: Math.round((ua + U.key) / 2),
       importance: Math.abs(Math.log(tU1 / tR1)) * 2,
       title: faster ? `Your ${sport.phases[1].toLowerCase()} is rushed` : `Your ${sport.phases[1].toLowerCase()} is slow`,
-      tip: faster ? `Take more time before the ${sport.phases[2].toLowerCase()}: you take ${tU1.toFixed(2)} s, the reference takes ${tR1.toFixed(2)} s.`
-        : `Speed it up: you take ${tU1.toFixed(2)} s, the reference takes ${tR1.toFixed(2)} s.`,
+      tip: faster ? `Take more time before the ${sport.phases[2].toLowerCase()}: you take ${tU1.toFixed(2)} s, the correct form takes ${tR1.toFixed(2)} s.`
+        : `Speed it up: you take ${tU1.toFixed(2)} s, the correct form takes ${tR1.toFixed(2)} s.`,
       detail: `You: ${tU1.toFixed(2)} s · Reference: ${tR1.toFixed(2)} s`,
     });
   }
@@ -457,7 +546,7 @@ export function compare(user, ref, sportKey) {
   if (hr > 0 && hu > hr * 1.6 && hu - hr > 0.02 && sportKey !== 'dance' && sportKey !== 'running') {
     issues.push({ id: 'head', metric: { kind: 'head', joint: J.nose, name: 'head' }, phase: 'whole motion', phaseIndex: 2, frame: U.key,
       importance: (hu / hr) * 0.6, title: 'Your head moves too much',
-      tip: `Keep your head steadier: it moves about ${Math.round((hu / hr - 1) * 100)}% more than the reference.`,
+      tip: `Keep your head steadier: it moves about ${Math.round((hu / hr - 1) * 100)}% more than the correct form.`,
       detail: `Head movement: you ${(hu * 100).toFixed(1)} · reference ${(hr * 100).toFixed(1)}` });
   }
   issues.sort((x, y) => y.importance - x.importance);
@@ -465,7 +554,7 @@ export function compare(user, ref, sportKey) {
   const strengths = good.filter((x) => x.metric.kind !== 'stance').sort((x, y) => x.importance - y.importance).slice(0, 4)
     .map((x) => `${x.metric.name[0].toUpperCase() + x.metric.name.slice(1)} matches the reference at ${sport.phases[2].toLowerCase()}`);
 
-  return { sport, U, R, map, diffs, err, score: toScore(meanErr), meanErr, phases, issues: issues.slice(0, 6), strengths, tempo,
+  return { sport, U, R, map, diffs, err, score: Math.round(0.6 * toScore(meanErr) + 0.4 * Math.min(...phases.map((p) => p.score))), meanErr, phases, issues: issues.slice(0, 6), strengths, tempo,
     refPhases: R.phases.map(([a, b], k) => ({ name: sport.phases[k], a, b })) };
 }
 
@@ -478,43 +567,30 @@ export function makeStage(user, ref, result) {
   };
   const U = result.U || analyzeOne(user, 'other');
   const yawU = circMean(user, U, U.range);
-  const prep = (body, an, rot, scale) => {
-    const ground = (() => {
-      let lo = Infinity;
-      for (let i = an.range[0]; i <= an.range[1]; i++) {
-        const P = body.frames[i]; if (!P) continue;
-        for (const k of [J.lHeel, J.rHeel, J.lToe, J.rToe, J.lAn, J.rAn]) lo = Math.min(lo, P[k * 3 + 1] + body.root[i][1]);
-      }
-      return Number.isFinite(lo) ? lo : 0;
-    })();
-    const r0 = body.root[an.range[0]];
-    const c = Math.cos(rot), s = Math.sin(rot);
+  const prep = (body, an, rot) => {
+    const r0 = body.root[an.range[0]], c = Math.cos(rot), s = Math.sin(rot);
+    // smooth curve through the captured frames, so slow motion stays fluid
+    const cr = (p0, p1, p2, p3, u) => p1 + 0.5 * u * (p2 - p0 + u * (2 * p0 - 5 * p1 + 4 * p2 - p3 + u * (3 * (p1 - p2) + p3 - p0)));
     return (fi, inPlace) => {
-      const i = clamp(fi, 0, body.n - 1), i0 = Math.floor(i), i1 = Math.min(body.n - 1, i0 + 1), u = i - i0;
-      const A = body.frames[i0], B = body.frames[i1];
-      if (!A || !B) return null;
-      const ra = body.root[i0], rb = body.root[i1];
-      const rx = inPlace ? 0 : (ra[0] + (rb[0] - ra[0]) * u) - r0[0];
-      const ry = (ra[1] + (rb[1] - ra[1]) * u);
+      const i = clamp(fi, 0, body.n - 1), i1 = Math.floor(i), u = i - i1, id = [i1 - 1, i1, i1 + 1, i1 + 2].map((q) => clamp(q, 0, body.n - 1));
+      const F = id.map((q) => body.frames[q]), T = id.map((q) => body.root[q]);
+      if (F.some((f) => !f)) return null;
+      const t = [0, 1, 2].map((k) => cr(T[0][k], T[1][k], T[2][k], T[3][k], u) - (k === 1 ? 0 : r0[k]));
+      if (inPlace) t[0] = t[2] = 0;
       const out = new Float32Array(99);
       for (let k = 0; k < 33; k++) {
-        const x = A[k * 3] + (B[k * 3] - A[k * 3]) * u + rx;
-        const y = A[k * 3 + 1] + (B[k * 3 + 1] - A[k * 3 + 1]) * u + ry - ground;
-        const z = A[k * 3 + 2] + (B[k * 3 + 2] - A[k * 3 + 2]) * u;
-        // rotate around the vertical axis so both athletes face the same way
-        out[k * 3] = scale * (c * x + s * z);
-        out[k * 3 + 1] = scale * y;
-        out[k * 3 + 2] = scale * (-s * x + c * z);
+        const v = [0, 1, 2].map((q) => cr(F[0][k * 3 + q], F[1][k * 3 + q], F[2][k * 3 + q], F[3][k * 3 + q], u) + t[q]);
+        out[k * 3] = c * v[0] + s * v[2]; out[k * 3 + 1] = v[1]; out[k * 3 + 2] = -s * v[0] + c * v[2]; // both face the same way
       }
-      return out;
+      return rebuild(out);
     };
   };
-  const userPose = prep(user, U, 0, 1);
+  const userPose = prep(user, U, 0);
   let refPose = null;
   if (ref && result.R) {
     const yawR = circMean(ref, result.R, result.R.range);
     // MediaPipe yaw is measured on the hip line; rotate the reference onto the user
-    refPose = prep(ref, result.R, -(yawU - yawR), user.H / ref.H);
+    refPose = prep(ref, result.R, -(yawU - yawR));
   }
   const m0 = U.m[U.key] || U.m.find(Boolean);
   return { userPose, refPose, facing: m0 ? m0.fwd : [0, 0, 1], across: m0 ? m0.across : [1, 0, 0], H: user.H };

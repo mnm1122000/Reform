@@ -2,14 +2,18 @@
 import { decodeToMono, analyzeSignal, halveBeats, doubleBeats } from './beat.js';
 import { capturePoses, poseAt, drawSkeleton } from './pose.js';
 import { buildBreakdown } from './describe.js';
+import { buildBody, analyzeOne, makeStage } from './motion3d.js';
+import { Stage, snapPoses } from './viewer3d.js';
+import { motionAt } from './motions.js';
+import { helperAvailable, fetchViaHelper, linkGuideHtml, siteName } from './links.js';
+import { $, icon, esc, toast, setSeg, fillRange } from './ui.js';
 
-const $ = (id) => document.getElementById(id);
 const video = $('video'), overlay = $('overlay'), stage = $('stage');
 
 // saved preferences
 const PREF_KEY = '8count-prefs';
 const prefs = Object.assign(
-  { sound: 'songcounts', view: 'overlay', mirror: false, sync: 0, vibrate: false, speed: 1 },
+  { sound: 'songcounts', view: 'split', mirror: false, sync: 0, vibrate: false, speed: 1 },
   JSON.parse(localStorage.getItem(PREF_KEY) || '{}'),
 );
 const savePrefs = () => localStorage.setItem(PREF_KEY, JSON.stringify(prefs));
@@ -21,15 +25,6 @@ const S = {
   lastIdx: -1, nextIdx: 0, curRow: -1,
 };
 window.__8count = S; // handy for debugging
-
-function toast(msg) {
-  let t = document.querySelector('.toast');
-  if (!t) { t = document.createElement('div'); t.className = 'toast'; document.body.appendChild(t); }
-  t.textContent = msg;
-  t.classList.add('show');
-  clearTimeout(t._h);
-  t._h = setTimeout(() => t.classList.remove('show'), 1600);
-}
 
 // ---------------- audio: spoken counts + clicks (Web Audio, free) ----------------
 const AC = window.AudioContext || window.webkitAudioContext;
@@ -141,28 +136,36 @@ function schedulerTick() {
 setInterval(schedulerTick, 20);
 ['seeked', 'play', 'ratechange'].forEach((ev) => video.addEventListener(ev, resetScheduler));
 
+// ---------------- the dancer on the start screen ----------------
+const demo = { on: true, t: 0, stage: new Stage($('demo3d')) };
+demo.stage.controls.enableZoom = false; demo.stage.setMode('user');
+demo.stage.onFrame = (dt) => { if (!demo.on) return; demo.t += dt * 0.95; demo.stage.update(motionAt('dance', demo.t).P, null, {}); const c = String((Math.floor(demo.t / 0.5 + 7) % 8) + 1); if ($('demoCount').textContent !== c) $('demoCount').textContent = c; };
+demo.stage.ready.then(() => demo.stage.view('three', undefined, undefined, 5)).catch((e) => toast(e.message));
+
 // ---------------- screens ----------------
 function show(id) {
   for (const s of ['start', 'busy', 'player']) $(s).hidden = s !== id;
   $('newBtn').hidden = id !== 'player';
 }
+let stopped = false;
+$('stopBtn').onclick = () => { stopped = true; };
 function busy(frac, text) {
-  $('busyBar').style.width = `${Math.round(frac * 100)}%`;
+  $('busyBar').style.transform = `scaleX(${frac})`; $('busyPct').textContent = `${Math.round(frac * 100)}%`;
   if (text) $('busyText').textContent = text;
 }
 
 // ---------------- load + analyse a video ----------------
 async function handleFile(file) {
   if (!file || !(file.type.startsWith('video') || /\.(mp4|mov|webm|mkv|m4v)$/i.test(file.name))) {
-    if (file) alert('Please choose a video file.');
+    if (file) toast('That is not a video. Pick an MP4 or MOV.');
     return;
   }
   actx.resume();
-  S.file = file;
+  S.file = file; stopped = false; demo.on = false;
   if (S.url) URL.revokeObjectURL(S.url);
   S.url = URL.createObjectURL(file);
   show('busy');
-  busy(0.02, 'Opening video…');
+  busy(0.02, 'Opening your video');
   video.src = S.url;
   video.muted = true;
   try {
@@ -170,10 +173,10 @@ async function handleFile(file) {
       video.onloadeddata = res;
       video.onerror = () => rej(new Error('This video format is not supported on this device. Try an MP4.'));
     });
-  } catch (e) { alert(e.message); show('start'); return; }
+  } catch (e) { toast(e.message); demo.on = true; show('start'); return; }
 
   // 1) beat & BPM
-  busy(0.05, 'Listening for the beat…');
+  busy(0.05, 'Listening for the beat');
   S.noMusic = false;
   let res = { bpm: 0, beats: [], downbeat: 0 };
   try {
@@ -188,32 +191,36 @@ async function handleFile(file) {
   }
   S.beats = res.beats; S.bpm = res.bpm; S.offset = res.downbeat;
 
-  // 2) motion capture (with a live stick-figure preview while it works)
-  const hq = $('hq').checked;
-  const pv = $('busyPreview'), pctx = pv.getContext('2d');
+  // 2) motion capture, on its own visible copy of the video
+  const cv = $('capVideo'), pv = $('busyPreview'), pctx = pv.getContext('2d');
+  S.body = null;
   try {
-    S.cap = await capturePoses(video, {
-      fps: hq ? 30 : 20, kind: hq ? 'heavy' : 'full',
-      onProgress: (f, txt) => busy(0.1 + 0.88 * f, txt),
-      onFrame: (pose, aspect) => {
-        pctx.clearRect(0, 0, pv.width, pv.height);
-        if (pose) drawSkeleton(pctx, pose, { x: 0, y: 0, w: pv.width, h: pv.height }, { fit: true, aspect, lineScale: 1.3 });
-      },
+    cv.src = S.url; await new Promise((res, rej) => { cv.onloadeddata = res; cv.onerror = () => rej(new Error('Could not read the video')); });
+    const dpr = Math.min(2, devicePixelRatio || 1); pv.width = pv.clientWidth * dpr; pv.height = pv.clientHeight * dpr;
+    const k = Math.min(pv.width / cv.videoWidth, pv.height / cv.videoHeight), box = { x: (pv.width - cv.videoWidth * k) / 2, y: (pv.height - cv.videoHeight * k) / 2, w: cv.videoWidth * k, h: cv.videoHeight * k };
+    S.cap = await capturePoses(cv, {
+      fps: 30, kind: $('quick').checked ? 'full' : 'heavy', fast: true, label: 'Reading the moves', stop: () => stopped,
+      onProgress: (f, txt) => busy(0.1 + 0.88 * f, txt.replace(/\W*\d+%$/, '')),
+      onFrame: (pose) => { pctx.clearRect(0, 0, pv.width, pv.height); drawSkeleton(pctx, pose, box); },
     });
+    const body = buildBody(S.cap);
+    if (body.valid) { S.body = body; S.pose3d = makeStage(body, null, { U: analyzeOne(body, 'dance') }).userPose; }
   } catch (e) {
+    if (e.name === 'AbortError') { demo.on = true; show('start'); return; }
     console.error(e);
-    alert('The body tracker could not load (it needs internet the first time). Showing beats only.');
+    toast('The body tracker could not load. Showing the beats only.');
     S.cap = null;
-  }
-  busy(1, 'Breaking it down…');
+  } finally { cv.pause(); cv.removeAttribute('src'); cv.load(); }
+  if (S.body && !S.stage3d) { S.stage3d = new Stage($('body3d'), { onPick: () => togglePlay() }); S.stage3d.onFrame = () => { if (S.pose3d && !$('player').hidden) S.stage3d.update(S.pose3d(video.currentTime * S.body.fps, false), null, {}); }; S.stage3d.ready.then(() => { S.stage3d.setMode('user'); S.stage3d.view('front'); }).catch(() => {}); }
+  busy(1, 'Breaking it down');
   rebuild();
   video.currentTime = 0;
   show('player');
   applySound();
-  applyView();
+  setTimeout(applyView, 0);
   video.playbackRate = prefs.speed;
   resize();
-  toast(S.noMusic ? 'No music found: using a steady 100 BPM' : `Found ${Math.round(S.bpm)} BPM. Press play!`);
+  toast(S.noMusic ? 'No music found, so counting at a steady 100 BPM' : `Found ${Math.round(S.bpm)} BPM. Press play`);
 }
 
 function rebuild() {
@@ -222,10 +229,10 @@ function rebuild() {
   for (let i = 1; i < S.beats.length; i++) gaps.push(S.beats[i] - S.beats[i - 1]);
   gaps.sort((a, b) => a - b);
   S.bpm = gaps.length ? 60 / gaps[gaps.length >> 1] : 0;
-  $('bpm').textContent = S.noMusic ? '~100 BPM (no music)' : `${Math.round(S.bpm)} BPM`;
+  $('bpm').textContent = S.noMusic ? '100 BPM' : `${Math.round(S.bpm)} BPM`;
   $('bpmMini').textContent = S.noMusic ? '' : `${Math.round(S.bpm)} BPM`;
-  if (S.loopRow != null) S.loopRow = null;
-  $('loopBtn').classList.remove('on');
+  S.loopRow = null;
+  $('loopBtn').classList.remove('live'); $('loopText').textContent = 'Loop this 8';
   renderBreakdown();
   renderTimeline();
   resetScheduler();
@@ -238,6 +245,7 @@ const fmt = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(
 function renderBreakdown() {
   const host = $('breakdown');
   host.innerHTML = '';
+  const snaps = [];
   S.cells.clear();
   S.rows = [];
   const n = S.beats.length;
@@ -250,9 +258,9 @@ function renderBreakdown() {
     S.rows.push({ start, el: box });
     const head = document.createElement('div');
     head.className = 'eight-head';
-    head.innerHTML = `<b>8-count ${rowIndex + 1} <span class="fine">· ${fmt(S.beats[Math.max(0, start)])}</span></b>`;
+    head.innerHTML = `<b>8-count ${rowIndex + 1}<span class="dim num">${fmt(S.beats[Math.max(0, start)])}</span></b>`;
     const loopBtn = document.createElement('button');
-    loopBtn.textContent = '⟲ Loop';
+    loopBtn.className = 'toggle'; loopBtn.innerHTML = `${icon('loop')}Loop`;
     loopBtn.onclick = () => setLoop(S.loopRow === rowIndex ? null : rowIndex);
     head.appendChild(loopBtn);
     box.appendChild(head);
@@ -265,24 +273,22 @@ function renderBreakdown() {
       if (!b) {
         cell.classList.add('empty');
         cell.disabled = true;
-        cell.innerHTML = `<canvas></canvas><div class="n">${countOf(i)}</div>`;
+        cell.innerHTML = `<canvas></canvas><div class="n num">${countOf(i)}</div>`;
       } else {
         const c = countOf(i);
         cell.innerHTML = `<canvas width="120" height="160"></canvas>
-          <div class="n ${c === 1 ? 'one' : ''}">${c}${b.tags.map((t) => `<span class="tag">${t}</span>`).join('')}</div>
+          <div class="n num">${c}${b.tags.map((t) => `<span class="tagb">${t[0] + t.slice(1).toLowerCase()}</span>`).join('')}</div>
           <div class="d">${b.text}</div>`;
         cell.onclick = () => jumpToBeat(i);
         S.cells.set(i, cell);
-        if (b.pose) {
-          drawSkeleton(cell.querySelector('canvas').getContext('2d'), b.pose, { x: 0, y: 0, w: 120, h: 160 },
-            { fit: true, aspect: S.cap.aspect, mirror: prefs.mirror, lineScale: 1.2 });
-        }
+        if (S.pose3d && b.pose) snaps.push({ canvas: cell.querySelector('canvas'), P: S.pose3d(S.beats[i] * S.body.fps, true), mirror: prefs.mirror });
       }
       grid.appendChild(cell);
     }
     box.appendChild(grid);
     host.appendChild(box);
   }
+  if (snaps.length) snapPoses(snaps, 180, 240).catch(() => {});
 }
 
 // ---------------- beat timeline (tap / drag to jump) ----------------
@@ -350,16 +356,16 @@ const rowOfIdx = (idx) => S.rows.findIndex((r) => idx >= r.start && idx < r.star
 function setLoop(rowIndex) {
   S.loopRow = rowIndex;
   S.rows.forEach((r, k) => {
-    r.el.classList.toggle('looping', k === rowIndex);
+    r.el.querySelector('.toggle').classList.toggle('on', k === rowIndex);
     r.band?.classList.toggle('looping', k === rowIndex);
   });
-  $('loopBtn').classList.toggle('on', rowIndex != null);
-  $('loopBtn').textContent = rowIndex != null ? `⟲ Looping 8-count ${rowIndex + 1}` : '⟲ Loop this 8';
+  $('loopBtn').classList.toggle('live', rowIndex != null);
+  $('loopText').textContent = rowIndex != null ? `Looping ${rowIndex + 1}` : 'Loop this 8';
   if (rowIndex != null) {
     actx.resume();
     video.currentTime = rowBounds(rowIndex).start;
     if (video.paused) video.play();
-    toast(`Looping 8-count ${rowIndex + 1}. Tip: try 0.5× speed`);
+    toast(`Looping 8-count ${rowIndex + 1}. Try it at 0.5×`);
   }
 }
 
@@ -401,20 +407,7 @@ function drawFrame(force = false) {
   const sinceBeat = idx >= 0 ? (t - S.beats[idx]) / (video.playbackRate || 1) : 1;
   const glow = video.paused ? 0 : Math.max(0, 1 - sinceBeat / 0.15);
   const pose = S.cap ? poseAt(S.cap, t) : null;
-  const W = overlay.width, H = overlay.height;
-  if (pose) {
-    const opt = { mirror: prefs.mirror, glow };
-    if (prefs.view === 'stick') {
-      const pad = H * 0.04;
-      drawSkeleton(ctx, pose, { x: pad, y: pad, w: W - 2 * pad, h: H - 2 * pad }, { ...opt, fit: true, aspect: S.cap.aspect, lineScale: 1.4 });
-    } else if (prefs.view === 'split') {
-      drawSkeleton(ctx, pose, contentBox(videoArea()), { ...opt, lineScale: 0.8 });
-      const pad = H * 0.05;
-      drawSkeleton(ctx, pose, { x: W / 2 + pad, y: pad, w: W / 2 - 2 * pad, h: H - 2 * pad }, { ...opt, fit: true, aspect: S.cap.aspect, lineScale: 1.3 });
-    } else if (prefs.view === 'overlay') {
-      drawSkeleton(ctx, pose, contentBox(videoArea()), opt);
-    }
-  }
+  if (pose && prefs.view === 'overlay') drawSkeleton(ctx, pose, contentBox(videoArea()), { mirror: prefs.mirror, glow });
   if (idx !== S.lastIdx || force) {
     const big = $('bigCount');
     if (idx >= 0) {
@@ -463,14 +456,14 @@ function togglePlay() {
   actx.resume();
   if (video.paused) video.play(); else video.pause();
   const ci = $('centerIcon');
-  ci.textContent = video.paused ? '❚❚' : '▶';
+  ci.innerHTML = icon(video.paused ? 'pause' : 'play');
   ci.classList.add('show');
   setTimeout(() => ci.classList.remove('show'), 350);
 }
 $('playBtn').onclick = togglePlay;
-video.addEventListener('play', () => { $('playBtn').textContent = '❚❚'; });
-video.addEventListener('pause', () => { $('playBtn').textContent = '▶'; });
-stage.addEventListener('click', (e) => { if (!e.target.closest('.fs')) togglePlay(); });
+video.addEventListener('play', () => { $('playBtn').innerHTML = icon('pause'); $('playBtn').setAttribute('aria-label', 'Pause'); });
+video.addEventListener('pause', () => { $('playBtn').innerHTML = icon('play'); $('playBtn').setAttribute('aria-label', 'Play'); });
+stage.addEventListener('click', (e) => { if (!e.target.closest('.fs, .body3d')) togglePlay(); });
 $('prevCount').onclick = () => stepCount(-1);
 $('nextCount').onclick = () => stepCount(1);
 $('loopBtn').onclick = () => {
@@ -491,11 +484,8 @@ function applyView() {
   stage.classList.toggle('mirror', prefs.mirror);
   $('mirrorBtn').classList.toggle('on', prefs.mirror);
   $('vibBtn').classList.toggle('on', prefs.vibrate);
-  for (const seg of document.querySelectorAll('.seg')) {
-    const v = String(prefs[seg.dataset.group]);
-    seg.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x.dataset.v === v));
-  }
-  $('sync').value = prefs.sync;
+  for (const seg of document.querySelectorAll('.seg')) setSeg(seg, prefs[seg.dataset.group]);
+  $('sync').value = prefs.sync; fillRange($('sync'));
   $('syncVal').textContent = `${prefs.sync > 0 ? '+' : ''}${prefs.sync} ms`;
   drawFrame(true);
 }
@@ -534,8 +524,8 @@ $('tapOne').onclick = () => {
   S.offset = best % 8;
   rebuild();
   const btn = $('tapOne');
-  btn.classList.add('tapped'); setTimeout(() => btn.classList.remove('tapped'), 200);
-  toast('Got it: that beat is now "1"');
+  btn.classList.add('live'); setTimeout(() => btn.classList.remove('live'), 250);
+  toast('That beat is now the 1');
 };
 
 // keyboard shortcuts (computer)
@@ -552,7 +542,7 @@ $('newBtn').onclick = () => {
   video.pause();
   video.removeAttribute('src');
   video.load();
-  S.cap = null; S.beats = []; S.breakdown = []; S.loopRow = null;
+  S.cap = null; S.body = null; S.pose3d = null; demo.on = true; S.beats = []; S.breakdown = []; S.loopRow = null;
   $('file').value = '';
   show('start');
   window.scrollTo(0, 0);
@@ -566,74 +556,18 @@ const drop = $('drop');
 document.addEventListener('drop', (e) => { if (!$('start').hidden) handleFile(e.dataTransfer.files[0]); });
 
 // ---------------- links ----------------
-// Websites can't read TikTok / IG / YouTube videos directly (those sites block it).
-// If the Reform link helper is running on your computer (node serve.mjs), it fetches
-// the clip with yt-dlp. Otherwise we show how to save the clip yourself.
-const HELPER = /github\.io$/.test(location.hostname) || location.protocol === 'file:' ? 'http://localhost:5177' : '';
-
-async function helperAvailable() {
-  try {
-    const ctl = new AbortController();
-    const t = setTimeout(() => ctl.abort(), 1500);
-    const r = await fetch(`${HELPER}/api/ping`, { signal: ctl.signal });
-    clearTimeout(t);
-    return r.ok && (await r.json()).linkHelper;
-  } catch { return false; }
-}
-
-function siteName(url) {
-  if (/tiktok\.com/i.test(url)) return 'TikTok';
-  if (/instagram\.com/i.test(url)) return 'Instagram';
-  if (/youtu\.?be/i.test(url)) return 'YouTube';
-  if (/facebook\.com|fb\.watch/i.test(url)) return 'Facebook';
-  if (/(twitter|x)\.com/i.test(url)) return 'X';
-  return 'that site';
-}
-
-function showLinkGuide(url, reason) {
-  const site = siteName(url);
-  let steps;
-  if (site === 'TikTok') steps = '<li>Open the video in TikTok → tap <b>Share</b> → <b>Save video</b>.</li>';
-  else if (site === 'Instagram') steps = '<li>Open the Reel → tap the <b>paper-plane</b> icon → <b>Download</b> (if shown). If there is no Download button, use your phone\'s <b>screen recorder</b> with sound on.</li>';
-  else if (site === 'YouTube') steps = '<li>Use your phone\'s <b>screen recorder</b> (sound on) while the Short plays.</li>';
-  else steps = '<li>Save the video to your phone, or screen-record it with sound on.</li>';
-  const help = $('linkHelp');
-  help.innerHTML = `${reason ? `<div class="err">${reason}</div>` : ''}<b>Save the video first:</b><ol>${steps}<li>Come back and tap <b>Drop a video</b> to pick it from your gallery.</li></ol>
-    <div class="fine">💡 Want pasting links to just work? Run the <b>Reform link helper</b> on your computer (double-click <b>Start Reform.bat</b>) and open 8Count from it.</div>`;
-  help.hidden = false;
-}
-
 $('linkForm').addEventListener('submit', async (e) => {
   e.preventDefault();
-  const url = $('link').value.trim();
-  $('linkHelp').hidden = true;
-  if (!/^https?:\/\//i.test(url)) { showLinkGuide(url, 'Paste a full link that starts with https://'); return; }
-  actx.resume();
-  const btn = e.submitter || $('linkForm').querySelector('button');
-  btn.disabled = true; btn.textContent = '…';
-  const ok = await helperAvailable();
-  btn.disabled = false; btn.textContent = 'Go';
-  if (!ok) { showLinkGuide(url); return; }
-  show('busy');
-  busy(0.01, `Getting the video from ${siteName(url)}…`);
+  const url = $('link').value.trim(), help = $('linkHelp'), btn = $('linkForm').querySelector('button');
+  const say = (why) => { help.innerHTML = linkGuideHtml(url, why).replace('<b>Upload</b>', '<b>Choose a dance video</b>'); help.hidden = false; };
+  help.hidden = true;
+  if (!/^https?:\/\//i.test(url)) return say('Paste a full link that starts with https://');
+  actx.resume(); btn.disabled = true; btn.textContent = 'Getting it';
   try {
-    const r = await fetch(`${HELPER}/api/link?url=${encodeURIComponent(url)}`);
-    if (!r.ok) {
-      const err = await r.json().catch(() => ({}));
-      throw new Error(err.error || `Download failed (${r.status})`);
-    }
-    const title = decodeURIComponent(r.headers.get('X-Title') || 'video');
-    const blob = await r.blob();
-    await handleFile(new File([blob], `${title}.mp4`, { type: blob.type || 'video/mp4' }));
-  } catch (err) {
-    show('start');
-    showLinkGuide(url, `Couldn't get that video: ${err.message}`);
-  }
+    if (!(await helperAvailable())) return say();
+    toast(`Getting it from ${siteName(url)}`);
+    await handleFile(await fetchViaHelper(url));
+  } catch (err) { say(`Couldn't get that video: ${esc(err.message)}`); } finally { btn.disabled = false; btn.textContent = 'Get'; }
 });
 
 applyView();
-
-// "Add to Home Screen" support / offline shell
-if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
-}

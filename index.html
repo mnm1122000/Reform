@@ -3,104 +3,75 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#0b0c12" />
+  <meta name="theme-color" content="#f3f6f4" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
-  <meta name="description" content="Reform: fix your form in any sport. Your video and the correct form, side by side in 3D, with exactly what to change." />
+  <meta name="description" content="Your video and the correct form as two 3D bodies, timed together, with exactly what to change." />
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" href="icon.svg" />
   <link rel="apple-touch-icon" href="icon.svg" />
-  <title>Reform – fix your form in 3D</title>
+  <title>Reform: fix your form in 3D</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&display=swap" />
   <link rel="stylesheet" href="reform.css" />
+  <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }</script>
 </head>
 <body>
   <header class="top">
-    <a class="logo" href="./"><span class="logo-mark">R</span>Reform</a>
-    <nav class="nav">
-      <a href="form.html">Form Check</a>
-      <a href="8count.html">8Count</a>
-    </nav>
+    <a class="logo" href="./">Reform</a>
+    <nav class="nav"><a href="form.html">Form Check</a><a href="8count.html">8Count</a></nav>
   </header>
-
-  <section class="screen hero">
-    <h1>See your form.<br><em>Fix your form.</em></h1>
-    <p class="sub">Record yourself, add the correct form, and Reform puts you both in 3D, move for move. It shows exactly where you're off and what to do about it, for any sport.</p>
-
-    <div class="modes">
-      <a class="mode" href="form.html">
-        <canvas id="demoForm"></canvas>
-        <div class="ic">🎯</div>
-        <h3>Form Check</h3>
-        <p>You vs the correct form in 3D. Spin it around, slow it down, and get your top fixes with arrows showing where to move.</p>
-        <span class="go">Check my form →</span>
-      </a>
-      <a class="mode dance" href="8count.html">
-        <canvas id="demoDance"></canvas>
-        <div class="ic">💃</div>
-        <h3>8Count</h3>
-        <p>Learn any dance count by count. It finds the beat, counts 1–8 for you, and breaks down every move.</p>
-        <span class="go">Learn a dance →</span>
-      </a>
-    </div>
-
-    <div class="label-row">Works for</div>
-    <div class="sport-cloud">
-      <span>⛳ Golf</span><span>🎳 Bowling</span><span>🏸 Badminton</span><span>🎾 Tennis</span><span>🏀 Basketball</span>
-      <span>⚽ Football</span><span>🏋️ Squats &amp; lifts</span><span>🏃 Running</span><span>💃 Dance</span><span>✨ Anything you can film</span>
-    </div>
-
-    <div class="label-row">How it works</div>
-    <div class="steps">
-      <div><span class="n">1</span><b>Film yourself</b>Record one rep with the whole body in view, or upload a clip.</div>
-      <div><span class="n">2</span><b>Add the correct form</b>A pro, a coach, or your own best attempt. Upload it or paste a link.</div>
-      <div><span class="n">3</span><b>Fix it in 3D</b>Both of you as 3D figures, timed together, with your differences marked in red.</div>
+  <section class="hero on-court">
+    <div id="stage" class="stage3d">
+      <div class="over hero-copy">
+        <h1>Fix your form in 3D</h1>
+        <p>Film yourself, add the correct form, and see both bodies on one court, timed together.</p>
+        <a class="btn main" href="form.html">Check my form <svg class="i" aria-hidden="true"><use href="assets/icons.svg#right"/></svg></a>
+      </div>
+      <div class="over hero-tools">
+        <div id="words" class="sport-words" role="group" aria-label="Pick a sport to watch"></div>
+        <label class="morph"><span>Yours</span><input id="morph" type="range" min="0" max="100" value="0" aria-label="Move from your form to the correct form" /><span>Correct</span></label>
+      </div>
     </div>
   </section>
-
-  <footer>Free · Works on any phone or computer · Your videos never leave your device<br>
-    Tip: on your phone, tap <b>Share → Add to Home Screen</b> to use Reform like an app.</footer>
-
+  <section class="band">
+    <div class="count-top">
+      <div><h2>8Count teaches you a dance, count by count</h2><p>Drop in a dance video. It finds the beat, counts it out loud, and shows the pose on every count. Tap a count to hold it.</p></div>
+      <a class="btn" href="8count.html">Learn a dance <svg class="i" aria-hidden="true"><use href="assets/icons.svg#right"/></svg></a>
+    </div>
+    <div id="eight" class="eight-strip"></div>
+  </section>
+  <section class="band how">
+    <h2>How Form Check works</h2>
+    <ol>
+      <li><b>Film one rep</b>Prop your phone up so your whole body is in the frame, or upload a clip you already have.</li>
+      <li><b>Add the correct form</b>A coach, a pro, or your own best attempt, filmed from about the same angle.</li>
+      <li><b>Work through your fixes</b>Orange shows where you are off. Drag the slider and your body moves into the correct position.</li>
+    </ol>
+  </section>
+  <footer>Free. Works in the browser on phones and computers. Your videos stay on your device. On a phone, use Share, then Add to Home Screen.</footer>
   <script type="module">
-    // little looping demo figures on the mode cards (you = orange, reference = green)
-    function figure(ctx, cx, base, s, t, col, offs = 0) {
-      const sw = Math.sin(t) * 1.25 + offs, kb = 0.15 + 0.1 * Math.sin(t * 2);
-      const P = {
-        hip: [cx, base - 0.9 * s], sh: [cx + 0.08 * s * Math.sin(t), base - 1.45 * s], head: [cx + 0.1 * s * Math.sin(t), base - 1.68 * s],
-        kneeL: [cx - 0.12 * s + kb * 0.3 * s, base - 0.47 * s], kneeR: [cx + 0.12 * s + kb * 0.3 * s, base - 0.47 * s],
-        footL: [cx - 0.18 * s, base], footR: [cx + 0.18 * s, base],
-      };
-      const hand = [P.sh[0] + Math.sin(sw) * 0.55 * s, P.sh[1] + Math.cos(sw) * 0.55 * s];
-      const elbow = [P.sh[0] + Math.sin(sw) * 0.28 * s, P.sh[1] + Math.cos(sw) * 0.28 * s];
-      ctx.strokeStyle = col; ctx.lineWidth = 4; ctx.lineCap = 'round';
-      const L = (a, b) => { ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.stroke(); };
-      L(P.hip, P.sh); L(P.hip, P.kneeL); L(P.kneeL, P.footL); L(P.hip, P.kneeR); L(P.kneeR, P.footR); L(P.sh, elbow); L(elbow, hand);
-      L(hand, [hand[0] + Math.sin(sw) * 0.5 * s, hand[1] + Math.cos(sw) * 0.5 * s]); // club / racket
-      ctx.beginPath(); ctx.arc(P.head[0], P.head[1], 0.12 * s, 0, 7); ctx.stroke();
-    }
-    function run(id, draw) {
-      const cv = document.getElementById(id), ctx = cv.getContext('2d');
-      const loop = (ms) => {
-        const dpr = Math.min(2, devicePixelRatio || 1);
-        if (cv.width !== cv.clientWidth * dpr) { cv.width = cv.clientWidth * dpr; cv.height = cv.clientHeight * dpr; }
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        ctx.clearRect(0, 0, cv.clientWidth, cv.clientHeight);
-        draw(ctx, cv.clientWidth, cv.clientHeight, ms / 1000);
-        requestAnimationFrame(loop);
-      };
-      requestAnimationFrame(loop);
-    }
-    run('demoForm', (ctx, w, h, t) => {
-      const s = h * 0.48, base = h * 0.92;
-      ctx.globalAlpha = 0.45; figure(ctx, w / 2, base, s, t * 1.6, '#3ddc97');
-      ctx.globalAlpha = 1; figure(ctx, w / 2, base, s, t * 1.6 - 0.35, '#ff8a5c', -0.25);
-      ctx.fillStyle = '#ffd23f'; ctx.font = '600 12px system-ui'; ctx.fillText('← keep your arm higher', 12, 20);
-    });
-    run('demoDance', (ctx, w, h, t) => {
-      const s = h * 0.48, base = h * 0.92, beat = Math.floor(t * 2) % 8 + 1;
-      figure(ctx, w / 2 + Math.sin(t * Math.PI) * 20, base - Math.abs(Math.sin(t * Math.PI * 2)) * 6, s, Math.sin(t * Math.PI * 2) * 1.2 + 1.6, '#ffd23f');
-      ctx.fillStyle = '#ffd23f'; ctx.font = '900 34px system-ui'; ctx.fillText(beat, w - 40, 42);
-    });
-    if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+    import { Stage, snapPoses } from './viewer3d.js';
+    import { Demo } from './demo.js';
+    import { motionAt } from './motions.js';
+    import { $, fillRange, toast } from './ui.js';
+    const names = { golf: 'Golf', badminton: 'Badminton', tennis: 'Tennis', basketball: 'Basketball', football: 'Football', bowling: 'Bowling', squat: 'Squats', running: 'Running' };
+    const stage = new Stage($('stage')), demo = new Demo(stage, 'golf');
+    // keep the body clear of the headline on wide screens
+    const aim = () => { const w = stage.host.clientWidth, h = stage.host.clientHeight; if (w > 900) stage.camera.setViewOffset(w, h, -w * 0.2, 0, w, h); else stage.camera.setViewOffset(w, h * 1.0, 0, -h * 0.17, w, h); };
+    new ResizeObserver(aim).observe(stage.host); aim();
+    let held = false; stage.controls.enableZoom = false;
+    stage.onFrame = (dt) => { demo.tick(dt); };
+    stage.ready.then(() => { stage.view('three', undefined, undefined, innerWidth < 700 ? 5.6 : 4.9); setTimeout(() => { if (!stage.fly) stage.auto = 0.6; }, 900); }).catch((e) => toast(e.message));
+    for (const [k, n] of Object.entries(names)) { const b = document.createElement('button'); b.textContent = n; b.className = k === 'golf' ? 'on' : ''; b.onclick = () => { demo.sport = k; demo.t = 0; document.querySelectorAll('#words button').forEach((x) => x.classList.toggle('on', x === b)); }; $('words').append(b); }
+    $('morph').oninput = (e) => { demo.morph = e.target.value / 100; fillRange(e.target); };
+    // the eight counts
+    const jobs = [], cells = [];
+    for (let i = 0; i < 8; i++) { const b = document.createElement('button'); b.setAttribute('aria-label', `Count ${i + 1}`); b.innerHTML = `<canvas></canvas><span class="num">${i + 1}</span>`; b.onclick = () => { hold = hold === i ? -1 : i; paint(i); }; $('eight').append(b); cells.push(b); jobs.push({ canvas: b.firstChild, P: motionAt('dance', ((i + 1) % 8) * 0.5).P }); }
+    let hold = -1, n = 0; const paint = (i) => cells.forEach((c, k) => c.classList.toggle('on', k === i));
+    snapPoses(jobs, 240, 320).catch(() => {});
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) setInterval(() => { if (hold < 0) paint(n++ % 8); }, 560); else paint(0);
   </script>
 </body>
 </html>

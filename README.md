@@ -1,31 +1,32 @@
-# Reform – see your form, fix your form
+# Reform: fix your form in 3D
 
-**Open it:** https://mnm1122000.github.io/Reform/ (on your phone: *Share → Add to Home Screen*)
+**Open it:** https://mnm1122000.github.io/Reform/ (on a phone: Share, then Add to Home Screen)
 
-Reform is a free form-correction app for **any sport**: golf, bowling, badminton, tennis, basketball,
-football, squats and lifting, running, dance, or anything you can film.
+A free form-correction app for any sport you can film: golf, bowling, badminton, tennis, basketball, football, squats, running, dance.
 
-## 🎯 Form Check
-1. Record or upload **your** attempt.
-2. Add the **correct form**: a pro, a coach, or your own best attempt (upload or paste a link).
-3. Reform turns both into **3D figures** and:
-   - **times them together** move for move (dynamic time warping), even if one is faster,
-   - puts them on **one 3D stage**: same size, same facing, camera tilt removed (works even if filmed from different angles),
-   - marks every joint **green → red** by how far off it is, with **yellow arrows** showing where to move,
-   - draws **swing paths** for both, splits the motion into **phases** (e.g. Address → Backswing → Impact → Follow-through),
-   - gives a **score** and your **top fixes** in plain words, each with **Show me** to jump to that moment in 3D,
-   - compares **tempo**, and supports **left- vs right-handed** references (mirror).
-   - Views: overlay, side by side, only me, only reference; front / side / back / top camera; ¼× slow motion.
+## Form Check
+1. Record or upload your attempt, and add the correct form (a pro, a coach, or your own best attempt).
+2. Both become 3D bodies on one court, timed together move for move, facing the same way.
+3. Orange marks where you are off. Tap any joint to read its angle, or drag the slider and your body moves into the correct position.
 
-## 💃 8Count
-Learn any dance count by count: AI skeleton, BPM and beat detection, spoken counts or clicks, a breakdown of every move per count, loops and slow motion.
+No video yet? "Try the example" uses movements posed by hand in `motions.js`. They are illustrations, not coaching data.
 
-## Private & free
-Everything runs **on your device** (Google MediaPipe Pose + three.js). Videos are never uploaded. No server, no account.
+## 8Count
+Learn a dance count by count: beat detection, spoken counts or clicks, a 3D body, the pose on every count, loops and slow motion.
 
-## Paste links (optional link helper)
-Websites can't read TikTok / Instagram / YouTube videos directly. To paste links:
-install [Node.js](https://nodejs.org) and [yt-dlp](https://github.com/yt-dlp/yt-dlp) (`winget install yt-dlp`),
-then double-click **`Start Reform.bat`** (or `node serve.mjs`) and keep it open. Links then work at
-http://localhost:5177, on the published site on the same computer, and on your phone at `http://<your-PC-IP>:5177`.
+## How the 3D body works
+- `pose.js` reads 33 body points per frame on your device (Google MediaPipe Pose, Apache-2.0).
+- `motion3d.js` fits them to a real body: fixed limb lengths, depth worked out from how long each limb looks in the picture, knees that only bend the right way, and feet that stay planted.
+- `human.js` holds the proportions, taken from standard body-measurement tables (Drillis & Contini / Winter).
+- `assets/body.bin` is the body mesh, modelled in code by `tools/build-body.mjs`. No third-party character model is used.
+
+Depth from one camera is always an estimate, so film from about the same angle as the correct form.
+
+## Private
+Videos are never uploaded. No account, no server.
+
+## Pasting links (optional)
+Websites cannot read TikTok, Instagram or YouTube videos directly. To paste links, install [Node.js](https://nodejs.org) and
+[yt-dlp](https://github.com/yt-dlp/yt-dlp) (`winget install yt-dlp`), then double-click **Start Reform.bat** and keep it open.
+Links then work at http://localhost:5177 and on the published site on the same computer.
 For personal practice only; respect creators and each platform's terms.

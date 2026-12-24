@@ -36,10 +36,10 @@ export async function fetchViaHelper(url) {
 export function linkGuideHtml(url, reason) {
   const site = siteName(url);
   let steps;
-  if (site === 'TikTok') steps = '<li>Open the video in TikTok → <b>Share</b> → <b>Save video</b>.</li>';
-  else if (site === 'Instagram') steps = '<li>Open the Reel → <b>paper-plane</b> icon → <b>Download</b> (if shown), or use your <b>screen recorder</b>.</li>';
+  if (site === 'TikTok') steps = '<li>Open the video in TikTok, tap <b>Share</b>, then <b>Save video</b>.</li>';
+  else if (site === 'Instagram') steps = '<li>Open the Reel, tap the <b>paper-plane</b> icon, then <b>Download</b> if you see it. If not, use your <b>screen recorder</b>.</li>';
   else if (site === 'YouTube') steps = '<li>Use your phone\'s <b>screen recorder</b> while the video plays.</li>';
   else steps = '<li>Save the video to your phone, or screen-record it.</li>';
   return `${reason ? `<div class="err">${reason}</div>` : ''}<b>Save the video first:</b><ol>${steps}<li>Then tap <b>Upload</b> and pick it.</li></ol>
-    <div class="fine">💡 To paste links directly, run the Reform link helper on your computer (<b>Start Reform.bat</b>).</div>`;
+    <div class="fine small">To paste links directly, open Reform on your computer with <b>Start Reform.bat</b>.</div>`;
 }

@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+<defs><style>symbol{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}</style></defs>
+<symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" d="M7.5 4.8v14.4L19 12z"/></symbol>
+<symbol id="pause" viewBox="0 0 24 24"><path stroke-width="4" d="M8 6v12M16 6v12"/></symbol>
+<symbol id="prev" viewBox="0 0 24 24"><path d="M6 5v14M18.5 5.5 10 12l8.5 6.5z"/></symbol>
+<symbol id="next" viewBox="0 0 24 24"><path d="M18 5v14M5.5 5.5 14 12l-8.5 6.5z"/></symbol>
+<symbol id="right" viewBox="0 0 24 24"><path d="M4 12h15M13 6l6 6-6 6"/></symbol>
+<symbol id="left" viewBox="0 0 24 24"><path d="M20 12H5M11 6l-6 6 6 6"/></symbol>
+<symbol id="upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></symbol>
+<symbol id="camera" viewBox="0 0 24 24"><path d="M3.5 7.5h11v9h-11zM14.5 11l6-3.2v8.4l-6-3.2"/></symbol>
+<symbol id="link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3A4 4 0 0 0 13 5.300l-1.200 1.200M14 10a4 4 0 0 0-5.700 0l-3 3A4 4 0 0 0 11 18.700l1.200-1.200"/></symbol>
+<symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+<symbol id="loop" viewBox="0 0 24 24"><path d="M17 3l3 3-3 3M4 11V9a3 3 0 0 1 3-3h13M7 21l-3-3 3-3M20 13v2a3 3 0 0 1-3 3H4"/></symbol>
+<symbol id="mirror" viewBox="0 0 24 24"><path d="M12 3v18M9 7 3.500 17H9zM15 7l5.500 10H15z"/></symbol>
+<symbol id="vibrate" viewBox="0 0 24 24"><path d="M8.500 4.500h7v15h-7zM5 8v8M19 8v8M2 10.500v3M22 10.500v3"/></symbol>
+<symbol id="expand" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+<symbol id="impact" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></symbol>
+<symbol id="move" viewBox="0 0 24 24"><path d="M5 19 18 6M10 5.500h8.500V14"/></symbol>
+<symbol id="path" viewBox="0 0 24 24"><path d="M4 17C6 6 12 4 14 9s-4 10 0 11 5-5 6-10"/></symbol>
+<symbol id="pin" viewBox="0 0 24 24"><ellipse cx="12" cy="18" rx="8" ry="2.800"/><path d="M12 18V4M8.500 7.500 12 4l3.500 3.500"/></symbol>
+<symbol id="body" viewBox="0 0 24 24"><circle cx="12" cy="4.500" r="2"/><path d="M5 10.500l4.500-1.500h5l4.500 1.500M9.500 9v5l-1.500 7M14.500 9v5l1.500 7M9.500 14h5"/></symbol>
+<symbol id="check" viewBox="0 0 24 24"><path d="M5 12.500l4.500 4.500L19 7"/></symbol>
+<symbol id="again" viewBox="0 0 24 24"><path d="M4.500 12a7.500 7.500 0 1 0 2.400-5.500M4.500 4.500v4h4"/></symbol>
+</svg>

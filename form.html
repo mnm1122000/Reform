@@ -3,169 +3,113 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#0b0c12" />
+  <meta name="theme-color" content="#f3f6f4" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="description" content="Compare your form with the correct form in 3D and see exactly what to change." />
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" href="icon.svg" />
   <link rel="apple-touch-icon" href="icon.svg" />
   <title>Form Check · Reform</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&display=swap" />
   <link rel="stylesheet" href="reform.css" />
-  <script type="importmap">
-  { "imports": {
-      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
-      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
-  } }
-  </script>
+  <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }</script>
 </head>
 <body>
   <header class="top">
-    <a class="logo" href="./"><span class="logo-mark">R</span>Reform</a>
-    <nav class="nav">
-      <a href="form.html" class="on">Form Check</a>
-      <a href="8count.html">8Count</a>
-    </nav>
+    <a class="logo" href="./">Reform</a>
+    <nav class="nav"><a href="form.html" class="on" aria-current="page">Form Check</a><a href="8count.html">8Count</a></nav>
   </header>
 
-  <!-- 1. Setup -->
-  <section id="setup" class="screen">
-    <h1>Fix your form <em>in 3D.</em></h1>
-    <p class="sub">Add a video of you and a video of the correct form. Reform turns both into 3D, lines them up move for move, and shows exactly what to change.</p>
-
-    <div class="label-row">1 · Pick your sport</div>
-    <div id="sports" class="sports"></div>
-
-    <div class="label-row">2 · Add the videos</div>
-    <div class="slots">
-      <div class="slot" id="slotUser" data-slot="user">
-        <div class="slot-head"><span class="dot you"></span><b>Your form</b></div>
-        <div class="slot-body">
-          <video class="slot-preview" playsinline muted hidden></video>
-          <div class="slot-empty">🎥<br>Your attempt</div>
-        </div>
-        <div class="slot-actions">
-          <label class="btn">⬆ Upload<input type="file" accept="video/*" hidden data-act="file" /></label>
-          <label class="btn">● Record<input type="file" accept="video/*" capture="environment" hidden data-act="file" /></label>
-          <button class="btn" data-act="link">🔗 Link</button>
-        </div>
-        <form class="slot-link" hidden><input type="url" placeholder="Paste a TikTok / IG / YouTube link" /><button>Go</button></form>
-        <div class="slot-note note" hidden></div>
-      </div>
-
-      <div class="slot" id="slotRef" data-slot="ref">
-        <div class="slot-head"><span class="dot ref"></span><b>Correct form</b> <span class="fine">(pro, coach or your best attempt)</span></div>
-        <div class="slot-body">
-          <video class="slot-preview" playsinline muted hidden></video>
-          <div class="slot-empty">🏆<br>Reference video</div>
-        </div>
-        <div class="slot-actions">
-          <label class="btn">⬆ Upload<input type="file" accept="video/*" hidden data-act="file" /></label>
-          <label class="btn">● Record<input type="file" accept="video/*" capture="environment" hidden data-act="file" /></label>
-          <button class="btn" data-act="link">🔗 Link</button>
-        </div>
-        <form class="slot-link" hidden><input type="url" placeholder="Paste a TikTok / IG / YouTube link" /><button>Go</button></form>
-        <div class="slot-note note" hidden></div>
-      </div>
+  <section id="setup" class="setup">
+    <div id="demoStage" class="stage3d on-court">
+      <div class="over legend"><span><i class="sw"></i>You</span><span><i class="sw ref"></i>Correct</span><span><i class="sw off"></i>Off</span></div>
+      <div id="demoName" class="over phase"></div>
+      <label class="over morph"><span>Yours</span><input id="demoMorph" type="range" min="0" max="100" value="0" aria-label="Move from your form to the correct form" /><span>Correct</span></label>
     </div>
-
-    <label class="check"><input id="mirrorRef" type="checkbox" /> The reference is left-handed and I'm right-handed (or the other way round)</label>
-    <label class="check"><input id="hq" type="checkbox" /> Extra accurate (slower)</label>
-
-    <button id="goBtn" class="cta" disabled>Compare my form →</button>
-    <div class="fine center" id="goHint">Add your video to start. Without a reference you'll just see your own 3D form.</div>
-
-    <details class="tips">
-      <summary>📸 Tips for a good comparison</summary>
-      <ul>
-        <li>Whole body in the frame, head to feet.</li>
-        <li>Keep the phone still (lean it on something).</li>
-        <li>Film yourself from roughly the same angle as the reference: side-on or front-on.</li>
-        <li>Trim to one rep: one swing, one throw, one shot.</li>
-        <li>Good light, no one else in the shot.</li>
-      </ul>
-    </details>
+    <div class="page-main">
+      <h1>What are you working on?</h1>
+      <div id="sports" class="sports"></div>
+      <div class="slots">
+        <div class="slot" id="slotUser" data-slot="user">
+          <div class="slot-head"><h3><i class="sw "></i>Your form</h3><p>One rep, whole body in the frame.</p></div>
+          <video class="slot-preview" playsinline muted loop hidden></video>
+          <div class="slot-actions">
+            <label class="btn quiet"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#upload"/></svg>Upload<input type="file" accept="video/*" hidden /></label>
+            <label class="btn quiet"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#camera"/></svg>Record<input type="file" accept="video/*" capture="environment" hidden /></label>
+            <button class="btn quiet" data-act="link"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#link"/></svg>Paste a link</button>
+          </div>
+          <form class="slot-link" hidden><input type="url" placeholder="TikTok, Instagram or YouTube link" aria-label="Video link" /><button class="btn">Get</button></form>
+          <div class="slot-note note" hidden></div>
+        </div>
+        <div class="slot" id="slotRef" data-slot="ref">
+          <div class="slot-head"><h3><i class="sw ref"></i>Correct form</h3><p>A coach, a pro, or your best attempt.</p></div>
+          <video class="slot-preview" playsinline muted loop hidden></video>
+          <div class="slot-actions">
+            <label class="btn quiet"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#upload"/></svg>Upload<input type="file" accept="video/*" hidden /></label>
+            <label class="btn quiet"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#camera"/></svg>Record<input type="file" accept="video/*" capture="environment" hidden /></label>
+            <button class="btn quiet" data-act="link"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#link"/></svg>Paste a link</button>
+          </div>
+          <form class="slot-link" hidden><input type="url" placeholder="TikTok, Instagram or YouTube link" aria-label="Video link" /><button class="btn">Get</button></form>
+          <div class="slot-note note" hidden></div>
+        </div>
+      </div>
+      <div class="opts">
+        <label class="check"><input id="mirrorRef" type="checkbox" />One of us is left-handed, so flip the correct form</label>
+        <label class="check"><input id="quick" type="checkbox" />Quick mode: faster, less accurate</label>
+      </div>
+      <div class="go"><button id="goBtn" class="btn main" disabled>Compare my form <svg class="i" aria-hidden="true"><use href="assets/icons.svg#right"/></svg></button><button id="exampleBtn" class="btn">Try the example</button></div>
+      <p id="goHint" class="go-hint"></p>
+      <details class="tips"><summary>How to film it well</summary><ul>
+        <li>Get your whole body in, head to feet.</li><li>Lean the phone on something so it stays still.</li><li>Film from about the same angle as the correct-form video.</li><li>Trim to one rep: one swing, one throw, one shot.</li><li>Good light, and nobody else in the shot.</li></ul></details>
+    </div>
   </section>
 
-  <!-- 2. Working -->
-  <section id="busy" class="screen center" hidden>
-    <div class="spinner"></div>
-    <div id="busyText">Working…</div>
-    <div class="bar"><div id="busyBar"></div></div>
+  <section id="busy" class="busy" hidden>
     <div class="cap-wrap"><video id="capVideo" playsinline muted></video><canvas id="busyPreview"></canvas></div>
-    <div class="fine">The AI is building a 3D skeleton for every frame. Keep this screen open.</div>
+    <div class="busy-row"><span id="busyText">Opening your video</span><span id="busyPct" class="num">0%</span></div>
+    <div class="bar"><div id="busyBar"></div></div>
+    <p class="dim small">Keep this screen open. The video plays slowly so the AI can read every frame.</p>
+    <button id="stopBtn" class="btn quiet">Stop</button>
   </section>
 
-  <!-- 3. Results -->
   <main id="results" class="results" hidden>
     <div class="col-left">
-      <div id="stage3d" class="stage3d">
-        <div class="legend"><span><i class="dot you"></i>You</span><span id="legendRef"><i class="dot ref"></i>Correct form</span></div>
-        <div class="cam-btns">
-          <button data-cam="front">Front</button><button data-cam="side">Side</button><button data-cam="back">Back</button><button data-cam="top">Top</button>
-        </div>
-        <div id="phaseBadge" class="phase-badge"></div>
-        <div id="hint3d" class="hint3d">Drag to spin · pinch / scroll to zoom</div>
+      <div id="stage3d" class="stage3d on-court">
+        <div class="over legend"><span><i class="sw"></i>You</span><span id="legendRef"><i class="sw ref"></i>Correct</span></div>
+        <div class="over cams" role="group" aria-label="Camera"><button data-cam="front">Front</button><button data-cam="side">Side</button><button data-cam="back">Back</button><button data-cam="top">Top</button><button id="fsBtn" aria-label="Full screen"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#expand"/></svg></button></div>
+        <div id="phase" class="over phase"></div>
+        <div id="hint" class="over hint">Drag to spin. Tap a joint to measure it.</div>
+        <div id="tag" class="tag" hidden></div>
       </div>
-
-      <div id="heat" class="heat" title="Red = big difference. Tap to jump.">
-        <canvas id="heatCanvas"></canvas>
-        <div id="heatHead" class="heat-head"></div>
-      </div>
-
+      <div class="time"><div id="phaseBtns" class="phases"></div><div id="track" class="track" role="slider" tabindex="0" aria-label="Moment in the movement" aria-valuemin="0" aria-valuemax="100"><canvas id="trackCanvas"></canvas><div id="head" class="head"></div></div></div>
       <div class="transport">
-        <button id="prevF" class="round" title="Back a frame">⏮</button>
-        <button id="playBtn" class="play">▶</button>
-        <button id="nextF" class="round" title="Forward a frame">⏭</button>
-        <div class="seg small" data-group="speed">
-          <button data-v="0.25">¼×</button><button data-v="0.5" class="on">½×</button><button data-v="1">1×</button>
-        </div>
-        <button id="keyBtn" class="pill" title="Jump to the key moment">⚡ Key moment</button>
+        <button id="prevF" class="icon-btn" aria-label="Back one frame"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#prev"/></svg></button><button id="playBtn" class="play" aria-label="Play"></button><button id="nextF" class="icon-btn" aria-label="Forward one frame"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#next"/></svg></button>
+        <div class="seg" data-group="speed"><button data-v="0.1">Slowest</button><button data-v="0.25">Slow</button><button data-v="0.5">Half</button><button data-v="1">Real</button></div>
+        <label id="morphBox" class="morph"><span>Yours</span><input id="morph" type="range" min="0" max="100" value="0" aria-label="Move your body into the correct form" /><span>Correct</span></label>
       </div>
-
-      <div class="row toggles">
-        <div class="seg" data-group="view">
-          <button data-v="overlay" class="on">Overlay</button>
-          <button data-v="side">Side by side</button>
-          <button data-v="user">Only me</button>
-          <button data-v="ref">Only reference</button>
-        </div>
-        <button id="arrowBtn" class="toggle on">➜ Arrows</button>
-        <button id="pathBtn" class="toggle on">〰 Paths</button>
-        <button id="placeBtn" class="toggle">⌖ Stay in place</button>
+      <div class="rows">
+        <div class="seg" data-group="view"><button data-v="overlay">Together</button><button data-v="side">Apart</button><button data-v="user">You</button><button data-v="ref">Correct</button></div>
+        <button id="arrowBtn" class="toggle"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#move"/></svg>Arrows</button><button id="pathBtn" class="toggle"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#path"/></svg>Hand path</button><button id="placeBtn" class="toggle"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#pin"/></svg>Stay centred</button>
       </div>
-
-      <div class="videos">
-        <figure><video id="vidUser" playsinline muted></video><figcaption><i class="dot you"></i>You</figcaption></figure>
-        <figure id="figRef"><video id="vidRef" playsinline muted></video><figcaption><i class="dot ref"></i>Correct form</figcaption></figure>
+      <div id="videos" class="videos">
+        <figure><video id="vidUser" playsinline muted></video><canvas id="cvUser"></canvas><figcaption><i class="sw"></i>You</figcaption></figure>
+        <figure id="figRef"><video id="vidRef" playsinline muted></video><canvas id="cvRef"></canvas><figcaption><i class="sw ref"></i>Correct</figcaption></figure>
       </div>
     </div>
-
     <div class="col-right">
-      <div class="score-card">
-        <div class="score-ring"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" class="track"/><circle id="ring" cx="60" cy="60" r="52" class="fill"/></svg><div id="scoreNum" class="score-num">–</div></div>
-        <div>
-          <div class="fine" id="sportLabel"></div>
-          <div id="scoreText" class="score-text"></div>
-          <div id="phaseScores" class="phase-scores"></div>
-        </div>
-      </div>
-
-      <h2>Top fixes <span class="fine">Tap “Show me” to see it in 3D</span></h2>
+      <div class="score"><div id="scoreNum" class="score-num"></div><div><p id="scoreText"></p><p id="sportLabel" class="dim"></p></div></div>
+      <div id="phaseScores" class="phase-scores"></div>
+      <div class="fix-head"><h2>What to fix</h2><div id="fixNav"><button id="prevFix" class="icon-btn" aria-label="Previous fix"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#left"/></svg></button><button id="nextFix" class="icon-btn" aria-label="Next fix"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#right"/></svg></button></div></div>
       <div id="issues"></div>
-
-      <div id="goodBox" class="good-box" hidden><h3>✅ What you're doing well</h3><ul id="goodList"></ul></div>
-
+      <div id="goodBox" class="good" hidden><h2>Already right</h2><ul id="goodList"></ul></div>
       <div id="tempoBox" class="tempo" hidden></div>
-
-      <details class="tips" id="tableBox">
-        <summary>📐 All measurements by phase</summary>
-        <div id="table"></div>
-      </details>
-
-      <button id="againBtn" class="ghost wide">↺ Compare another video</button>
+      <details class="tips"><summary>Every measurement</summary><div id="table" class="table-wrap"></div></details>
+      <button id="againBtn" class="btn again"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#again"/></svg>Check another video</button>
     </div>
   </main>
-
   <script type="module" src="form.js"></script>
 </body>
 </html>
