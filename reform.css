@@ -188,3 +188,12 @@ footer { padding: 26px clamp(18px, 5vw, 80px) 44px; color: var(--dim); font-size
 .stage3d, body, .slot, .panel, .cnt { transition: background-color .3s; }
 @media (max-width: 700px) { .top { gap: 8px 12px; } .tools .toggle span { display: none; } .tools .toggle { padding: 8px 10px; } }
 @media (max-width: 400px) { .logo { font-size: 18px; } .nav { gap: 10px; font-size: 14px; } }
+
+/* timing */
+.lane-name { display: block; font-size: 12.5px; font-weight: 650; color: var(--dim); margin: 2px 0 3px; } .time:not(.two) .lane-name { display: none; }
+.track.ref { height: 26px; } .links { display: block; width: 100%; height: 26px; } #refLane { position: relative; } #refLane .lane-name { position: absolute; left: 0; top: 100%; margin: 3px 0 0; } .time.two { margin-bottom: 26px; }
+.time.two .phases + .lane-name { position: absolute; right: 6px; top: -18px; display: none; }
+.timing { margin-top: 18px; padding-top: 14px; border-top: 1.5px solid var(--line); } .timing-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; } .timing h2 { margin: 0 8px 0 0; font-size: 20px; } .timing p { margin: 8px 0 0; max-width: 62ch; }
+.align { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; } .align > span { flex: none; }
+.gaps { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-top: 12px; } .gaps button { text-align: left; border: 1.5px solid var(--line); border-radius: var(--r); background: var(--paper); padding: 9px 12px; min-height: 44px; display: grid; gap: 1px; } .gaps button:hover { border-color: var(--ink); } .gaps b { font-size: 18px; color: var(--good); } .gaps b.off { color: var(--off-text); } .gaps span:first-child { font-weight: 600; font-size: 14px; }
+.stage3d.held { box-shadow: inset 0 0 0 4px var(--ball); } .stage3d.held canvas { clip-path: inset(4px round 4px); }

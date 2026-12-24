@@ -81,9 +81,11 @@ export class Stage {
     const tag = (this._char = c), [u, g] = await Promise.all([makeFigure(c, false), makeFigure(c, true)]);
     if (this._char !== tag) return; // a newer choice won
     const old = [this.user, this.ref]; for (const o of old) if (o) this.scene.remove(o.group);
-    u.group.visible = g.group.visible = false; this.scene.add(u.group, g.group); this.user = u; this.ref = g;
+    u.setHold(this.hold); g.setHold(this.hold); u.group.visible = g.group.visible = false; this.scene.add(u.group, g.group); this.user = u; this.ref = g;
     if (old[0]?.P) { u.setPose(old[0].P, old[0].group.position.x); u.err.set(old[0].err); } if (old[1]?.P) g.setPose(old[1].P, old[1].group.position.x);
   }
+
+  setHold(h) { this.hold = h; this.user?.setHold(h); this.ref?.setHold(h); }
 
   _camera(dt) {
     const c = this.controls, t = c.target;
@@ -188,8 +190,8 @@ export async function snapPoses(jobs, w = 180, h = 240) {
   }
   const body = (snapper.figs[`${char}-${getTint()}`] ??= await makeFigure(char, false));
   const { r, scene, cam } = snapper; for (const f of Object.values(snapper.figs)) scene.remove(f.group); scene.add(body.group); body.tick(0); r.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix();
-  for (const { canvas, P, mirror, tight } of jobs) {
-    if (!P) continue;
+  for (const { canvas, P, mirror, tight, hold } of jobs) {
+    if (!P) continue; body.setHold(hold || jobs.hold || null);
     body.setPose(P); const h0 = get(body.P, 23), h1 = get(body.P, 24); let cx = (h0[0] + h1[0]) / 2, cy = 1.0, d = 5.5; const cz = (h0[2] + h1[2]) / 2;
     if (tight) { // frame the whole pose
       let a = 9, b = -9, c = 9, e = -9; for (let k = 0; k < 33; k++) { const p = get(body.P, k); a = Math.min(a, p[0]); b = Math.max(b, p[0]); c = Math.min(c, p[1]); e = Math.max(e, p[1]); }

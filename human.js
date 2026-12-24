@@ -151,12 +151,50 @@ export const REST = (() => {
 
 // ---------- bones that drive the skinned mesh ----------
 export const BONE = { pelvis: 0, belly: 1, chest: 2, neck: 3, head: 4, arm: [5, 10], leg: [15, 19] };
-export const N_BONES = 23; // arm = upper, upper-twist, fore, fore-twist, hand; leg = upper, upper-twist, shin, foot
+export const FINGER = { base: 23, per: 14 }; // per hand: 4 fingers x 3 bones, then 2 thumb bones
+export const N_BONES = 51; // arm = upper, upper-twist, fore, fore-twist, hand; leg = upper, upper-twist, shin, foot
 const I3 = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+
+// ---------- hands ----------
+// Hand space: [back of hand (+) / palm (-), along the fingers, thumb side (+)], metres from the wrist.
+export const HAND = { knuckle: 0.09, kx: 0.001, z: [0.0305, 0.0103, -0.0099, -0.0297], len: [0.94, 1, 0.95, 0.8], seg: [0.041, 0.031, 0.026], rad: [0.0104, 0.0098, 0.009, 0.0082], thumb: [-0.006, 0.036, 0.034], thumbSeg: [0.038, 0.032], palm: 0.0125, tilt: 0.5, along: 0.099 };
+const unit = (a) => norm(a);
+// how far each finger must bend to close on a handle of radius r lying diagonally across the palm:
+// every bone turns until it rests on the handle, without passing through it or the palm
+function closeOn(r) {
+  const c = [-(HAND.palm + r), HAND.along, 0], ax = [0, Math.sin(HAND.tilt), Math.cos(HAND.tilt)], far = (p) => V.len(perp(sub(p, c), ax));
+  const curl = HAND.z.map((z, i) => {
+    let p = [HAND.kx, HAND.knuckle, z], th = 0;
+    return HAND.seg.map((sg, j) => {
+      const L = sg * HAND.len[i], r1 = HAND.rad[j + 1]; let best = th, cost = 1e9;
+      for (let a = th + (j ? 0.25 : 0.15); a <= th + 1.75; a += 0.02) {
+        let near = 1, hit = 0; for (const u of [0.25, 0.5, 0.75, 1]) { const q = [p[0] - Math.sin(a) * L * u, p[1] + Math.cos(a) * L * u, z], gap = far(q) - r - r1; near = Math.min(near, Math.abs(gap)); if (gap < -0.002) hit += (-0.002 - gap) * 60; if (q[1] < HAND.knuckle && q[0] > -HAND.palm - r1) hit += 1; }
+        const e = far([p[0] - Math.sin(a) * L, p[1] + Math.cos(a) * L, z]), v = hit + near * 8 + Math.max(0, e - r - r1) * 20 + (a - th) * 0.01; if (v < cost) { cost = v; best = a; }
+      }
+      const bend = best - th; th = best; p = [p[0] - Math.sin(th) * L, p[1] + Math.cos(th) * L, z]; return bend;
+    });
+  });
+  // the thumb comes round the other side and rests on the handle
+  const [l1, l2] = HAND.thumbSeg, t = ik2(HAND.thumb, [c[0] - 0.68 * (r + 0.0095), c[1] - 0.0145, 0.012], l1, l2, [-0.6, 0, 1]);
+  return { curl, thumb: [unit(sub(t.mid, HAND.thumb)), unit(sub(t.end, t.mid))], grip: r };
+}
+const flat = (a, b, c, spread = 0.07) => HAND.z.map((_, i) => [a + i * spread, b + i * spread * 0.5, c]);
+export const HANDS = {
+  relax: { curl: flat(0.3, 0.42, 0.26), thumb: [unit([-0.012, 0.032, 0.014]), unit([-0.012, 0.03, 0.002])] },
+  ball: { curl: flat(0.2, 0.26, 0.2, 0), thumb: [unit([-0.008, 0.02, 0.032]), unit([-0.012, 0.024, 0.02])] },
+  grip: closeOn(0.0118),
+};
+// the point and direction of a handle held in a hand, from that hand's bone frame
+export function handleIn(H, s) {
+  const [N, d, z] = H.axes; return { at: add(add(H.o, mul(N, -(HAND.palm + HANDS.grip.grip))), mul(d, HAND.along)), dir: norm(add(mul(z, Math.cos(HAND.tilt)), mul(d, Math.sin(HAND.tilt)))), face: mul(N, -1), s };
+}
+// hand direction + thumb-side direction for a handle pointing along c with the palm facing p
+export function handFor(s, c, p) { const pl = norm(perp(p, c)), e = s ? cross(pl, c) : cross(c, pl), a = Math.sin(HAND.tilt), b = Math.cos(HAND.tilt); return { h: add(mul(c, a), mul(e, b)), w: sub(mul(c, b), mul(e, a)), palm: pl }; }
+export const handleOffset = (h, palm) => add(mul(h, HAND.along), mul(palm, HAND.palm + HANDS.grip.grip));
 function blendRot(A, B, t) { const X = norm(lerp(A[0], B[0], t)), Y = norm(perp(lerp(A[1], B[1], t), X)); return [X, Y, cross(X, Y)]; }
 
 // For a pose, returns [{R, o, r}] : rotate about rest point r by R, then place at o.
-export function boneFrames(P) {
+export function boneFrames(P, hands = [HANDS.relax, HANDS.relax]) {
   const D = dirsOf(P), rp = REST.P, out = new Array(N_BONES);
   const g = (k) => get(P, k), rg = (k) => get(rp, k);
   const hipM = mid(g(23), g(24)), shM = mid(g(11), g(12));
@@ -184,12 +222,25 @@ export function boneFrames(P) {
     tw = clamp(tw, -2.1, 2.1);
     const uB = compose(axisRot(u, tw), swing);
     const fA = compose(fromTo(u, f), uB);
-    const roll = clamp(twistBetween(fA[2], D.handW[s], f), -1.6, 1.6);
+    const raw = twistBetween(fA[2], D.handW[s], f), roll = clamp(raw, -2, 2);
     const fB = compose(axisRot(f, roll), fA);
-    const h = compose(fromTo(f, D.hand[s]), fB);
+    // the hand itself: exact fingers and thumb directions (a wrist cannot spin past its limit)
+    const hd = D.hand[s], wd = norm(perp(raw === roll ? D.handW[s] : apply(axisRot(f, roll - raw), D.handW[s]), hd), fB[2]), hn = s ? cross(hd, wd) : cross(wd, hd);
+    const rd = REST.D.hand[s], rn = s ? cross(rd, [0, 0, 1]) : cross([0, 0, 1], rd), turn = (n, d) => [0, 1, 2].map((q) => add(add(mul(n, rn[q]), mul(d, rd[q])), mul(wd, q === 2 ? 1 : 0)));
+    const h = turn(hn, hd);
     set(b, compose(axisRot(u, tw * 0.25), swing), g(11 + s), rg(11 + s)); set(b + 1, uB, g(13 + s), rg(13 + s));
     set(b + 2, compose(axisRot(f, roll * 0.25), fA), g(13 + s), rg(13 + s)); set(b + 3, fB, g(15 + s), rg(15 + s));
-    set(b + 4, h, g(15 + s), rg(15 + s));
+    set(b + 4, h, g(15 + s), rg(15 + s)); out[b + 4].axes = [hn, hd, wd];
+    const inHand = (o, n, d, w, q) => add(add(add(o, mul(n, q[0])), mul(d, q[1])), mul(w, q[2])), Z = [0, 0, 1], F = FINGER.base + s * FINGER.per, hp = hands[s];
+    for (let i = 0; i < 4; i++) {
+      let p = [HAND.kx, HAND.knuckle, HAND.z[i]], q = p, th = 0;
+      for (let j = 0; j < 3; j++) { th += hp.curl[i][j]; const c = Math.cos(th), sn = Math.sin(th), L = HAND.seg[j] * HAND.len[i]; set(F + i * 3 + j, turn(add(mul(hn, c), mul(hd, sn)), sub(mul(hd, c), mul(hn, sn))), inHand(g(15 + s), hn, hd, wd, p), inHand(rg(15 + s), rn, rd, Z, q)); p = [p[0] - sn * L, p[1] + c * L, p[2]]; q = [q[0], q[1] + L, q[2]]; }
+    }
+    let p = HAND.thumb, q = p;
+    for (let j = 0; j < 2; j++) { // thumb bones point along their own direction
+      const t = hp.thumb[j], T = add(add(mul(hn, t[0]), mul(hd, t[1])), mul(wd, t[2])); set(F + 12 + j, compose(fromTo(hd, T), h), inHand(g(15 + s), hn, hd, wd, p), inHand(rg(15 + s), rn, rd, Z, q));
+      p = add(p, mul(t, HAND.thumbSeg[j])); q = [q[0], q[1] + HAND.thumbSeg[j], q[2]];
+    }
     // leg: the kneecap faces where the knee bends and the foot points
     b = BONE.leg[s];
     const l0 = REST.D.thigh[s], t = D.thigh[s], k = D.shank[s];

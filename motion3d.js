@@ -15,7 +15,7 @@ export const SPORTS = {
     weights: { fwdLean: 1.6, turn: 1.6, lElbow: 1.3, rElbow: 1.3, lKnee: 1.2, rKnee: 1.2 } },
   bowling: { name: 'Bowling', event: 'wristSpeed', phases: ['Stance', 'Approach & swing', 'Release', 'Follow-through'],
     weights: { fwdLean: 1.4, lKnee: 1.3, rKnee: 1.3, lHip: 1.2, rHip: 1.2 } },
-  badminton: { name: 'Badminton', event: 'wristSpeed', phases: ['Ready', 'Preparation', 'Contact', 'Follow-through'],
+  badminton: { name: 'Badminton', event: 'wristHigh', phases: ['Ready', 'Preparation', 'Contact', 'Follow-through'],
     weights: { lShoulder: 1.4, rShoulder: 1.4, lElbow: 1.4, rElbow: 1.4, turn: 1.3 } },
   tennis: { name: 'Tennis / padel', event: 'wristSpeed', phases: ['Ready', 'Preparation', 'Contact', 'Follow-through'],
     weights: { lShoulder: 1.3, rShoulder: 1.3, lElbow: 1.3, rElbow: 1.3, turn: 1.5 } },
@@ -360,8 +360,15 @@ export function activeRange(body) {
   return [a, b];
 }
 
+const speedAt = (body, i, k) => { const a = body.frames[Math.max(0, i - 1)], b = body.frames[Math.min(body.n - 1, i + 1)]; return a && b ? Math.hypot(b[k * 3] - a[k * 3], b[k * 3 + 1] - a[k * 3 + 1], b[k * 3 + 2] - a[k * 3 + 2]) : 0; };
 // the key moment: impact / release / contact / bottom of a squat
 export function keyEvent(body, range, kind) {
+  if (kind === 'wristHigh') { // overhead shot: the hit is where the hand is highest, close to its fastest moment
+    const f = keyEvent(body, range, 'wristSpeed'), w = Math.round(body.fps * 0.3); let best = f, by = -1e9; const y = (i, k) => (body.frames[i] ? body.frames[i][k * 3 + 1] - body.frames[i][1] : -1e9);
+    let hand = J.lWr, top = -1e9; for (let i = Math.max(range[0], f - w); i <= Math.min(range[1], f + w); i++) for (const k of [J.lWr, J.rWr]) if (body.frames[i]) { const v = speedAt(body, i, k); if (v > top) { top = v; hand = k; } }
+    for (let i = Math.max(range[0], f - w); i <= Math.min(range[1], f + w); i++) { const v = y(i, hand); if (v > by) { by = v; best = i; } }
+    return by > 0 ? best : f; // hand never above the head: an underarm or side shot
+  }
   const [a, b] = range;
   if (kind === 'hipLow') {
     let best = a, by = Infinity;
@@ -476,7 +483,13 @@ export function analyzeOne(body, sportKey) {
   return { sport, range, key, phases: phaseBounds(range, key, body.fps), m };
 }
 
-export function compare(user, ref, sportKey) {
+// line up by hand: pairs of [your frame, matching correct frame]; real speed before, after and beyond them
+export function mapFromPairs(pairs, user, ref) {
+  const rate = ref.fps / user.fps, p = [...pairs].sort((a, b) => a[0] - b[0]), at = (i) => { if (i <= p[0][0]) return p[0][1] + (i - p[0][0]) * rate; for (let k = 1; k < p.length; k++) if (i <= p[k][0]) return p[k - 1][1] + ((i - p[k - 1][0]) / Math.max(1e-6, p[k][0] - p[k - 1][0])) * (p[k][1] - p[k - 1][1]); return p.at(-1)[1] + (i - p.at(-1)[0]) * rate; };
+  return at;
+}
+
+export function compare(user, ref, sportKey, mapFn = null) {
   const sport = SPORTS[sportKey] || SPORTS.other;
   const wts = sport.weights || {};
   const U = analyzeOne(user, sportKey), R = analyzeOne(ref, sportKey);
@@ -494,6 +507,8 @@ export function compare(user, ref, sportKey) {
   const rate = ref.fps / user.fps;
   for (let i = 0; i < ua; i++) map[i] = clamp(map[ua] - (ua - i) * rate, 0, ref.n - 1);
   for (let i = ub + 1; i < user.n; i++) map[i] = clamp(map[ub] + (i - ub) * rate, 0, ref.n - 1);
+
+  if (mapFn) for (let i = 0; i < user.n; i++) map[i] = clamp(mapFn(i), 0, ref.n - 1);
 
   // per-frame differences
   const diffs = new Array(user.n).fill(null);

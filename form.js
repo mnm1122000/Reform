@@ -1,8 +1,8 @@
 // form.js — Form Check: your video + correct-form video -> two 3D bodies, timed together, with fixes.
 import { capturePoses, poseAt, drawSkeleton } from './pose.js';
-import { SPORTS, METRICS, J, buildBody, compare, analyzeOne, makeStage } from './motion3d.js';
+import { SPORTS, METRICS, J, buildBody, compare, analyzeOne, makeStage, mapFromPairs } from './motion3d.js';
 import { Stage, PICK, snapPoses, COLORS } from './viewer3d.js';
-import { motionBody, motionAt } from './motions.js';
+import { motionBody, motionAt, holdOf } from './motions.js';
 import { Demo } from './demo.js';
 import { V, get } from './human.js';
 import { helperAvailable, fetchViaHelper, linkGuideHtml, siteName } from './links.js';
@@ -13,6 +13,7 @@ const F = {
   files: { user: null, ref: null }, urls: {}, caps: {},
   user: null, ref: null, result: null, stageData: null, stage: null, example: false,
   t: 0, speed: 0.25, playing: false, view: 'overlay', arrows: true, paths: true, inPlace: false,
+  sync: 'auto', at: 2, pairs: [], free: false, tr: 0, stops: localStorage.getItem('reform-stops') === '1', hold: 0,
   morph: 0, coach: 0, issue: -1, joint: -1, last: -1,
 };
 window.__reform = F; // for debugging
@@ -32,7 +33,7 @@ const KEY_T = { golf: 1.15, bowling: 1.6, badminton: 1.15, tennis: 1.12, basketb
   const jobs = [];
   for (const [k, s] of Object.entries(SPORTS)) {
     const b = document.createElement('button'); b.className = 'sport'; b.dataset.k = k; b.innerHTML = `<canvas width="10" height="10"></canvas>${s.name}`;
-    b.onclick = () => pickSport(k); $('sports').append(b); jobs.push({ canvas: b.firstChild, P: motionAt(k, KEY_T[k]).P, tight: true });
+    b.onclick = () => pickSport(k); $('sports').append(b); jobs.push({ canvas: b.firstChild, P: motionAt(k, KEY_T[k]).P, tight: true, hold: holdOf(k) });
   }
   const snap = () => snapPoses(jobs, 200, 200).catch(() => {}); snap(); addEventListener('reform-char', snap);
 }
@@ -108,7 +109,12 @@ $('exampleBtn').onclick = () => { F.user = motionBody(F.sport, 'you', 0.88); F.r
 
 // ---------------- results ----------------
 const R = () => F.result, dur = () => F.user.n / F.user.fps;
-const mapAt = (fi) => { const m = R().map; if (!m) return 0; const a = Math.max(0, Math.min(m.length - 1, Math.floor(fi))), b = Math.min(m.length - 1, a + 1); return m[a] + (m[b] - m[a]) * (fi - a); };
+const autoAt = (fi) => { const m = R().map; if (!m) return 0; const a = Math.max(0, Math.min(m.length - 1, Math.floor(fi))), b = Math.min(m.length - 1, a + 1); return m[a] + (m[b] - m[a]) * (fi - a); };
+// which correct-form frame goes with your frame fi
+const rate = () => F.ref.fps / F.user.fps, clampR = (f) => Math.max(0, Math.min(F.ref.n - 1, f));
+const moment = (who, k) => { const A = who === 'you' ? R().U : R().R; return k === 2 ? A.key : A.phases[k][0]; };
+const pairsNow = () => (F.sync === 'real' ? [[moment('you', F.at), moment('ref', F.at)]] : F.pairs);
+const mapAt = (fi) => { if (!F.ref) return 0; if (F.free) return F.tr; const p = F.sync === 'auto' ? [] : pairsNow(); return p.length ? clampR(mapFromPairs(p, F.user, F.ref)(fi)) : autoAt(fi); };
 const phasesOf = () => R().phases || R().U.phases.map(([a, b], k) => ({ name: R().sport.phases[k], a, b }));
 const sideCam = ['golf', 'bowling', 'squat', 'running', 'football'];
 
@@ -123,7 +129,8 @@ async function showResults() {
   for (const b of document.querySelectorAll('[data-group=view] button')) b.disabled = single && b.dataset.v !== 'user';
   F.t = R().U.range[0] / F.user.fps; F.paths = !single && !['dance', 'running', 'other', 'squat'].includes(F.sport); F.issue = -1; F.coach = 0; selectJoint(-1); setMorph(0);
   setView(single ? 'user' : 'overlay'); setSeg(document.querySelector('[data-group=speed]'), F.speed); $('pathBtn').classList.toggle('on', F.paths); $('arrowBtn').classList.toggle('on', F.arrows);
-  buildPaths(); renderPhases(); drawTrack(); renderScore(); renderIssues(); renderTempo(); renderTable(); F.last = -1; cam(sideCam.includes(F.sport) && F.sport !== 'golf' ? 'side' : 'front'); setPlaying(true);
+  F.pairs = []; F.at = 2; F.auto = R(); $('timing').hidden = $('refLane').hidden = single; document.querySelector('.time').classList.toggle('two', !single); if (!single) renderAlign(); setSync('auto');
+  renderPhases(); renderScore(); renderIssues(); renderTable(); F.last = -1; cam(sideCam.includes(F.sport) && F.sport !== 'golf' ? 'side' : 'front'); setPlaying(true);
 }
 function cam(name) { F.stage.view(name, F.stageData.facing, F.stageData.across, F.view === 'side' ? 5.2 : 4.4); document.querySelectorAll('.cams [data-cam]').forEach((b) => b.classList.toggle('on', b.dataset.cam === name)); }
 function setView(v) { F.view = v; F.stage.setMode(v); setSeg(document.querySelector('[data-group=view]'), v); F.stage.showPaths(F.paths && v === 'overlay'); }
@@ -135,11 +142,19 @@ function buildPaths() {
     const P = userPose(i, F.inPlace), Q = refPose?.(mapAt(i), F.inPlace);
     [J.lWr, J.rWr].forEach((k, s) => { const p = get(P, k), q = pts[s].at(-1); if (q) tr[s] += V.len(V.sub(p, q)); pts[s].push(p); if (Q) rp[s].push(get(Q, k)); });
   }
-  const s = tr[0] > tr[1] * 1.08 ? 0 : 1, thin = (l) => l.filter((p, i) => i === 0 || i === l.length - 1 || V.len(V.sub(p, l[i - 1])) > 0.004);
+  const s = tr[0] > tr[1] * 1.08 ? 0 : 1; carry(s); const thin = (l) => l.filter((p, i) => i === 0 || i === l.length - 1 || V.len(V.sub(p, l[i - 1])) > 0.004);
   F.stage.setPath('user', thin(pts[s]), 0xffffff); F.stage.setPath('ref', thin(rp[s]), COLORS.ref); F.stage.showPaths(F.paths && F.view === 'overlay');
 }
-function jointErrors(i) {
-  const d = R().diffs?.[i]; if (!d) return null; const m = new Map();
+// hands: the built-in examples hold a racket or club; in a real video we only close the playing hand
+function carry(s) {
+  const h = holdOf(F.sport); let hold = null;
+  if (F.example) hold = h; else if (h?.prop) hold = { hands: h.prop === 'club' ? ['grip', 'grip'] : s ? ['relax', 'grip'] : ['grip', 'relax'] };
+  F.stage.setHold(hold);
+}
+function jointErrors(i, rf) {
+  let d = R().diffs?.[i]; if (!R().R) return null;
+  if (F.sync !== 'auto' || F.free) { const u = R().U.m[i], r = R().R.m[Math.round(clampR(rf))]; if (!u || !r) return null; d = {}; for (const mt of METRICS) d[mt.key] = mt.kind === 'turn' ? Math.abs(u.turn) - Math.abs(r.turn) : u[mt.key] - r[mt.key]; }
+  if (!d) return null; const m = new Map();
   for (const mt of METRICS) if (mt.joint >= 0) m.set(mt.joint, Math.max(0, Math.min(1, (Math.abs(d[mt.key]) / mt.thr - 0.7) / 1.8)) * (1 - F.morph));
   return m;
 }
@@ -147,15 +162,19 @@ function jointErrors(i) {
 // ---------------- playback ----------------
 function frame(dt) {
   if ($('results').hidden || !F.user) return;
-  const [a, b] = R().U.range, ta = a / F.user.fps, tb = b / F.user.fps;
-  if (F.playing && !F.drag) { F.t += dt * F.speed; if (F.t > tb || F.t < ta - 0.05) F.t = ta; }
+  const [ta, tb] = span();
+  if (F.playing && !F.drag) {
+    if (F.hold > 0) F.hold -= dt;
+    else { const t0 = F.t; F.t += dt * F.speed; if (F.t > tb || F.t < ta - 0.05) F.t = ta; else if (F.stops) { const s = stopTimes().find((x) => x > t0 + 1e-4 && x <= F.t); if (s != null) { F.t = s; F.hold = 1.6; } } }
+    $('stage3d').classList.toggle('held', F.hold > 0);
+  }
   if (F.coach) { // show the fix: hold yours, move into the correct form, hold, go back
     F.coach += dt; const u = (F.coach % 4.2) / 4.2, e = (x) => x * x * (3 - 2 * x); setMorph(u < 0.2 ? 0 : u < 0.45 ? e((u - 0.2) / 0.25) : u < 0.75 ? 1 : u < 0.92 ? 1 - e((u - 0.75) / 0.17) : 0);
   }
   const fi = F.t * F.user.fps, i = Math.max(0, Math.min(F.user.n - 1, Math.round(fi))), { userPose, refPose } = F.stageData;
-  let up = userPose(fi, F.inPlace); const rp = refPose ? refPose(mapAt(fi), F.inPlace) : null; if (rp && F.morph > 0) up = lerpP(up, rp, F.morph);
-  F.stage.update(up, rp, { jointErrors: jointErrors(i), arrows: F.arrows && F.morph < 0.9, arc: TRI[F.joint] || null });
-  $('head').style.left = `${(100 * F.t) / dur()}%`;
+  let up = userPose(fi, F.inPlace); const rf = mapAt(fi), rp = refPose ? refPose(rf, F.inPlace) : null; if (rp && F.morph > 0) up = lerpP(up, rp, F.morph);
+  F.stage.update(up, rp, { jointErrors: jointErrors(i, rf), arrows: F.arrows && F.morph < 0.9, arc: TRI[F.joint] || null });
+  $('head').style.left = `${Math.max(0, Math.min(100, (100 * F.t) / dur()))}%`; if (F.ref) $('refHead').style.left = `${(100 * rf) / F.ref.n}%`;
   if (i !== F.last) {
     const ph = phasesOf(), k = ph.findIndex((p) => i >= p.a && i <= p.b), key = Math.abs(i - R().U.key) <= 1; $('phase').textContent = ph[k]?.name || ''; $('phase').classList.toggle('key', key || k === 2);
     document.querySelectorAll('#phaseBtns button').forEach((b, q) => b.classList.toggle('on', q === k)); $('track').setAttribute('aria-valuenow', Math.round((100 * F.t) / dur())); F.last = i;
@@ -163,21 +182,21 @@ function frame(dt) {
   if (!F.example) syncVideos(fi);
 }
 function syncVideos(fi) {
-  const list = [[$('vidUser'), $('cvUser'), F.caps.user, fi / F.user.fps, F.speed, false]];
-  if (F.ref) { const rf = mapAt(fi), sl = ((mapAt(fi + 3) - rf) / 3) * (F.user.fps / F.ref.fps); list.push([$('vidRef'), $('cvRef'), F.caps.ref, rf / F.ref.fps, Math.max(0.0625, Math.min(4, F.speed * (sl || 1))), $('mirrorRef').checked]); }
+  const list = [[$('vidUser'), $('cvUser'), F.caps.user, Math.max(0, fi / F.user.fps), F.hold > 0 ? 0 : F.speed, false]];
+  if (F.ref) { const rf = mapAt(fi), sl = ((mapAt(fi + 3) - rf) / 3) * (F.user.fps / F.ref.fps); list.push([$('vidRef'), $('cvRef'), F.caps.ref, rf / F.ref.fps, F.hold > 0 ? 0 : Math.max(0.0625, Math.min(4, F.speed * (sl || 1))), $('mirrorRef').checked]); }
   for (const [v, c, cap, t, rate, mir] of list) {
     if (!v.duration) continue;
-    if (F.playing && !F.drag) { if (Math.abs(v.playbackRate - rate) > 0.04) v.playbackRate = Math.max(0.0625, rate); if (v.paused) v.play().catch(() => {}); if (Math.abs(v.currentTime - t) > 0.12 && !v.seeking) v.currentTime = t; }
+    if (F.playing && !F.drag && rate > 0) { if (Math.abs(v.playbackRate - rate) > 0.04) v.playbackRate = Math.max(0.0625, rate); if (v.paused) v.play().catch(() => {}); if (Math.abs(v.currentTime - t) > 0.12 && !v.seeking) v.currentTime = t; }
     else { if (!v.paused) v.pause(); if (Math.abs(v.currentTime - t) > 0.012 && !v.seeking) v.currentTime = t; }
     const dpr = Math.min(2, devicePixelRatio || 1), w = Math.round(c.clientWidth * dpr), h = Math.round(c.clientHeight * dpr); if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
     const x = c.getContext('2d'); x.clearRect(0, 0, w, h); drawSkeleton(x, poseAt(cap, v.currentTime), fit(v, c)); v.classList.toggle('mirror', mir); c.classList.toggle('mirror', mir);
   }
 }
-function setPlaying(p) { F.playing = p; if (p) { F.coach = 0; setMorph(0); } $('playBtn').innerHTML = icon(p ? 'pause' : 'play'); $('playBtn').setAttribute('aria-label', p ? 'Pause' : 'Play'); }
+function setPlaying(p) { if (p && F.free) lockHere(); F.playing = p; F.hold = 0; $('stage3d').classList.remove('held'); if (p) { F.coach = 0; setMorph(0); } $('playBtn').innerHTML = icon(p ? 'pause' : 'play'); $('playBtn').setAttribute('aria-label', p ? 'Pause' : 'Play'); }
 const seek = (t) => { F.t = Math.max(0, Math.min(dur() - 1e-3, t)); };
 const step = (d) => { setPlaying(false); seek(F.t + d / F.user.fps); };
 $('playBtn').onclick = () => setPlaying(!F.playing); $('prevF').onclick = () => step(-1); $('nextF').onclick = () => step(1);
-document.querySelectorAll('#results .seg').forEach((seg) => seg.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b || b.disabled) return; if (seg.dataset.group === 'speed') { F.speed = +b.dataset.v; setSeg(seg, F.speed); } else { setView(b.dataset.v); } }));
+document.querySelectorAll('#results .seg').forEach((seg) => seg.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b || b.disabled) return; if (seg.dataset.group === 'speed') { F.speed = +b.dataset.v; setSeg(seg, F.speed); } else if (seg.dataset.group === 'sync') setSync(b.dataset.v); else if (seg.id === 'alignAt') { F.at = +b.dataset.v; setSeg(seg, F.at); setPlaying(false); seek(moment('you', F.at) / F.user.fps); drawLinks(); buildPaths(); } else { setView(b.dataset.v); } }));
 $('arrowBtn').onclick = () => { F.arrows = !F.arrows; $('arrowBtn').classList.toggle('on', F.arrows); };
 $('pathBtn').onclick = () => { F.paths = !F.paths; $('pathBtn').classList.toggle('on', F.paths); F.stage.showPaths(F.paths && F.view === 'overlay'); };
 $('placeBtn').onclick = () => { F.inPlace = !F.inPlace; $('placeBtn').classList.toggle('on', F.inPlace); buildPaths(); };
@@ -190,6 +209,56 @@ document.addEventListener('keydown', (e) => {
   if ($('results').hidden || e.target.matches('input')) return;
   if (e.code === 'Space' && !e.target.matches('button, summary')) { e.preventDefault(); setPlaying(!F.playing); } else if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); } else if (e.key === 'ArrowRight') { e.preventDefault(); step(1); } else if (e.key === 'Escape') selectJoint(-1);
 });
+
+// ---------------- timing ----------------
+// where playback starts and ends, long enough to show both movements
+function span() {
+  const [a, b] = R().U.range; if (!F.ref || F.sync === 'auto') return [a / F.user.fps, b / F.user.fps];
+  const p = pairsNow(), [ra, rb] = R().R.range, first = p.length ? p.reduce((x, y) => (y[0] < x[0] ? y : x)) : [a, ra], last = p.length ? p.reduce((x, y) => (y[0] > x[0] ? y : x)) : [b, rb];
+  return [Math.min(a, first[0] - (first[1] - ra) / rate()) / F.user.fps, Math.max(b, last[0] + (rb - last[1]) / rate()) / F.user.fps];
+}
+const stopTimes = () => phasesOf().map((p, k) => (k === 2 ? R().U.key : p.a) / F.user.fps).slice(1);
+const HELP = { auto: 'Both bodies are matched by position, so you compare shape, not speed. The slanted lines show where your timing differs.', real: 'Both play at their real speed from one shared moment. Whoever gets ahead is early.', hand: 'Drag each bar to the same moment, like both feet landing, then press Line up here. Add more moments to match the whole movement.' };
+function setSync(v) {
+  F.sync = v; F.free = false; F.hold = 0; if (F.ref) { setSeg(document.querySelector('[data-group=sync]'), v); $('syncHelp').textContent = HELP[v]; $('alignBox').hidden = v !== 'real'; $('handBox').hidden = v !== 'hand'; setSeg($('alignAt'), F.at); }
+  if (v === 'hand') { setPlaying(false); if (!F.pairs.length) { F.tr = autoAt(F.t * F.user.fps); F.free = true; } }
+  if (F.ref) rescore(); buildPaths(); drawTrack(); drawLinks(); F.last = -1; handUi();
+}
+// lining up by hand also changes what counts as a mistake, so the score follows it
+function rescore() {
+  const byHand = F.sync === 'hand' && F.pairs.length, next = byHand ? compare(F.user, F.ref, F.sport, mapFromPairs(F.pairs, F.user, F.ref)) : F.auto; if (next === F.result) return;
+  F.result = next; F.issue = -1; F.coach = 0; setMorph(0); renderPhases(); renderScore(); renderIssues(); renderTable(); renderGaps();
+}
+function lockHere() {
+  const u = Math.round(F.t * F.user.fps), r = Math.round(F.free ? F.tr : mapAt(u)); // moments must stay in order
+  F.pairs = F.pairs.filter(([a, b]) => Math.abs(a - u) > 2 && (a < u ? b < r : b > r)); F.pairs.push([u, r]); F.pairs.sort((a, b) => a[0] - b[0]); F.free = false; rescore(); buildPaths(); drawTrack(); drawLinks(); handUi(); toast(F.pairs.length === 1 ? 'Lined up. Press play, or add another moment.' : `${F.pairs.length} moments lined up`);
+}
+function handUi() { $('clearBtn').hidden = !F.pairs.length; $('lockBtn').disabled = !F.free; }
+function moveRef(f) { if (F.sync !== 'hand') { setPlaying(false); seekRef(f); return; } setPlaying(false); F.tr = clampR(f); F.free = true; F.last = -1; handUi(); }
+// in the linked modes, dragging the correct bar moves both
+function seekRef(f) { let best = 0, bd = 1e9; for (let i = 0; i < F.user.n; i++) { const d = Math.abs(mapAt(i) - f); if (d < bd) { bd = d; best = i; } } seek(best / F.user.fps); }
+$('lockBtn').onclick = () => lockHere(); $('clearBtn').onclick = () => { F.pairs = []; setSync('hand'); };
+$('refPrev').onclick = () => moveRef(mapAt(F.t * F.user.fps) - 1); $('refNext').onclick = () => moveRef(mapAt(F.t * F.user.fps) + 1);
+$('stopsBtn').classList.toggle('on', F.stops); $('stopsBtn').onclick = () => { F.stops = !F.stops; localStorage.setItem('reform-stops', F.stops ? '1' : '0'); $('stopsBtn').classList.toggle('on', F.stops); if (F.stops) setPlaying(true); };
+{
+  const host = $('refTrack'); let on = false; const go = (e) => { const b = host.getBoundingClientRect(); moveRef(((e.clientX - b.left) / b.width) * F.ref.n); };
+  host.addEventListener('pointerdown', (e) => { on = true; host.setPointerCapture(e.pointerId); go(e); }); host.addEventListener('pointermove', (e) => on && go(e)); for (const ev of ['pointerup', 'pointercancel']) host.addEventListener(ev, () => { on = false; });
+  host.addEventListener('keydown', (e) => { const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (d) { e.preventDefault(); e.stopPropagation(); moveRef(mapAt(F.t * F.user.fps) + d); } });
+}
+function renderAlign() { $('alignAt').innerHTML = R().sport.phases.map((n, k) => `<button data-v="${k}">${n}</button>`).join(''); renderGaps(); }
+// how early or late you reach each moment, and how long each part takes
+function renderGaps() {
+  const names = R().sport.phases, t = (w, k) => (moment(w, k) - moment(w, 0)) / (w === 'you' ? F.user.fps : F.ref.fps), rows = [1, 2, 3].filter((k) => names[k]).map((k) => {
+    const you = t('you', k), ref = t('ref', k), d = you - ref, ok = Math.abs(d) < 0.07; return `<button data-k="${k}"><span>${names[k]}</span><b class="${ok ? '' : 'off'}">${ok ? 'On time' : `${Math.abs(d).toFixed(2)} s ${d > 0 ? 'late' : 'early'}`}</b><span class="dim small">You ${you.toFixed(2)} s, correct ${ref.toFixed(2)} s</span></button>`; });
+  $('timeGaps').innerHTML = rows.join(''); $('timeGaps').querySelectorAll('button').forEach((b) => { b.onclick = () => { F.at = +b.dataset.k; setSync('real'); setPlaying(false); seek(moment('you', F.at) / F.user.fps); }; });
+}
+// lines joining the same moment in both bars
+function drawLinks() {
+  if (!F.ref || $('results').hidden) return; const dpr = Math.min(2, devicePixelRatio || 1), size = (c) => { c.width = c.clientWidth * dpr; c.height = c.clientHeight * dpr; return c.getContext('2d'); };
+  const x = size($('links')), W = $('links').width, H = $('links').height, ps = F.sync === 'auto' ? [0, 1, 2, 3].filter((k) => R().sport.phases[k]).map((k) => [moment('you', k), moment('ref', k)]) : pairsNow();
+  x.lineWidth = 2 * dpr; x.strokeStyle = cssVar(F.sync === 'auto' ? '--edge' : '--ink') || '#888'; for (const [u, r] of ps) { const a = (u / F.user.n) * W, b = (r / F.ref.n) * W; x.beginPath(); x.moveTo(a, 0); x.bezierCurveTo(a, H * 0.55, b, H * 0.45, b, H); x.stroke(); }
+  const y = size($('refCanvas')), W2 = $('refCanvas').width, H2 = $('refCanvas').height, [a, b] = R().R.range; y.fillStyle = cssVar('--on'); y.fillRect((a / F.ref.n) * W2, 0, ((b - a) / F.ref.n) * W2, H2); y.fillStyle = cssVar('--page'); for (const k of [1, 2, 3]) if (R().R.phases[k]) y.fillRect((R().R.phases[k][0] / F.ref.n) * W2 - dpr, 0, 2 * dpr, H2);
+}
 
 // ---------------- tap a joint ----------------
 const TRI = { 11: [23, 11, 13], 12: [24, 12, 14], 13: [11, 13, 15], 14: [12, 14, 16], 23: [11, 23, 25], 24: [12, 24, 26], 25: [23, 25, 27], 26: [24, 26, 28] };
@@ -227,9 +296,9 @@ function drawTrack() {
   }
   x.fillStyle = cssVar('--page'); for (const p of phasesOf().slice(1)) x.fillRect(X(p.a) - dpr, 0, 2 * dpr, H);
 }
-for (const ev of ['resize', 'reform-theme']) addEventListener(ev, () => { if (F.result && !$('results').hidden) drawTrack(); });
+for (const ev of ['resize', 'reform-theme']) addEventListener(ev, () => { if (F.result && !$('results').hidden) { drawTrack(); drawLinks(); } });
 {
-  const host = $('track'), go = (e) => { const r = host.getBoundingClientRect(); seek(((e.clientX - r.left) / r.width) * dur()); };
+  const host = $('track'), go = (e) => { const r = host.getBoundingClientRect(); if (F.sync === 'hand' && !F.pairs.length) { F.tr = mapAt(F.t * F.user.fps); F.free = true; } seek(((e.clientX - r.left) / r.width) * dur()); };
   host.addEventListener('pointerdown', (e) => { F.drag = true; setPlaying(false); host.setPointerCapture(e.pointerId); go(e); }); host.addEventListener('pointermove', (e) => F.drag && go(e));
   for (const ev of ['pointerup', 'pointercancel']) host.addEventListener(ev, () => { F.drag = false; });
 }
@@ -262,18 +331,12 @@ function openIssue(k) {
   F.issue = k; document.querySelectorAll('.fix').forEach((c, j) => { c.classList.toggle('open', j === k); c.firstChild.setAttribute('aria-expanded', j === k); });
   if (k < 0) { F.coach = 0; setMorph(0); selectJoint(-1); return; }
   const it = R().issues[k], kind = it.metric.kind;
-  if (kind === 'tempo') { selectJoint(-1); setView('side'); cam('front'); F.t = R().U.range[0] / F.user.fps; setPlaying(true); return; }
+  if (kind === 'tempo') { selectJoint(-1); F.at = 0; setSync('real'); F.issue = k; setView('side'); cam('front'); F.t = R().U.range[0] / F.user.fps; setPlaying(true); return; }
   setPlaying(false); if (F.view !== 'overlay') setView('overlay'); seek(it.frame / F.user.fps); F.coach = 1e-3;
   const j = it.metric.joints?.[0] ?? it.metric.joint; selectJoint(PICK.includes(j) ? j : -1); cam(CAM[kind] || 'three');
 }
 const go = (d) => { const n = R().issues.length; if (n) openIssue(((F.issue < 0 ? (d > 0 ? -1 : 0) : F.issue) + d + n) % n); };
 $('prevFix').onclick = () => go(-1); $('nextFix').onclick = () => go(1);
-
-function renderTempo() {
-  const box = $('tempoBox'), tp = R().tempo; box.hidden = !tp; if (!tp) return;
-  const max = Math.max(tp.you[0] + tp.you[1], tp.ref[0] + tp.ref[1]) || 1, bar = (l, v) => `<div class="tb"><span>${l}</span><div><i style="width:${(100 * v[0]) / max}%">${v[0].toFixed(2)} s</i><i style="width:${(100 * v[1]) / max}%">${v[1].toFixed(2)} s</i></div></div>`;
-  box.innerHTML = `<h2>Timing</h2><p class="dim small" style="margin-top:6px">Green is the time up to ${R().sport.phases[2].toLowerCase()}, grey is the time after.</p>${bar('You', tp.you)}${bar('Correct', tp.ref)}`;
-}
 
 function renderTable() {
   const res = R();

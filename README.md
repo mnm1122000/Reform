@@ -19,8 +19,9 @@ Learn a dance count by count: beat detection, spoken counts or clicks, a 3D body
 - `motion3d.js` fits them to a real body: fixed limb lengths, the angle of each limb from the picture, depth worked out from how short it looks across the whole clip, knees that only bend the right way, and feet that stay planted.
 - `human.js` holds the proportions, taken from standard body-measurement tables (Drillis & Contini / Winter).
 - `armnet.js` is a tiny network that works out how far forward or back the arms are. It was trained on our own rendered movements with `tools/train-arms.py`.
-- `characters.js` draws the figures you can pick: a jointed figure, a slim one, or a stick figure, in one plain colour. All share the same limb lengths.
-- `assets/*.bin` are the figures, modelled in code by `tools/build-body.mjs`. No third-party character model is used.
+- `robot.js` models the robot figure in code: light panels over dark round motors, with bending fingers. `characters.js` draws it (or a slim robot, or a stick figure) in one plain colour.
+- `props.js` makes the rackets, club and balls. The grip in `human.js` closes each finger until it rests on the handle.
+- No third-party character model is used.
 
 Depth from one camera is always an estimate, so film from about the same angle as the correct form.
 

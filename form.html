@@ -85,11 +85,20 @@
         <div id="hint" class="over hint">Drag to spin. Tap a joint to measure it.</div>
         <div id="tag" class="tag" hidden></div>
       </div>
-      <div class="time"><div id="phaseBtns" class="phases"></div><div id="track" class="track" role="slider" tabindex="0" aria-label="Moment in the movement" aria-valuemin="0" aria-valuemax="100"><canvas id="trackCanvas"></canvas><div id="head" class="head"></div></div></div>
+      <div class="time"><div id="phaseBtns" class="phases"></div><span class="lane-name">You</span><div id="track" class="track" role="slider" tabindex="0" aria-label="Moment in the movement" aria-valuemin="0" aria-valuemax="100"><canvas id="trackCanvas"></canvas><div id="head" class="head"></div></div>
+        <div id="refLane"><canvas id="links" class="links" aria-hidden="true"></canvas><span class="lane-name">Correct</span><div id="refTrack" class="track ref" role="slider" tabindex="0" aria-label="Moment in the correct form" aria-valuemin="0" aria-valuemax="100"><canvas id="refCanvas"></canvas><div id="refHead" class="head"></div></div></div>
+      </div>
       <div class="transport">
         <button id="prevF" class="icon-btn" aria-label="Back one frame"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#prev"/></svg></button><button id="playBtn" class="play" aria-label="Play"></button><button id="nextF" class="icon-btn" aria-label="Forward one frame"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#next"/></svg></button>
         <div class="seg" data-group="speed"><button data-v="0.1">Slowest</button><button data-v="0.25">Slow</button><button data-v="0.5">Half</button><button data-v="1">Real</button></div>
         <label id="morphBox" class="morph"><span>Yours</span><input id="morph" type="range" min="0" max="100" value="0" aria-label="Move your body into the correct form" /><span>Correct</span></label>
+      </div>
+      <div id="timing" class="timing">
+        <div class="timing-top"><h2>Timing</h2><div class="seg" data-group="sync"><button data-v="auto">Same position</button><button data-v="real">Real speed</button><button data-v="hand">Line up myself</button></div><button id="stopsBtn" class="toggle"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#pause"/></svg>Stop at key moments</button></div>
+        <p id="syncHelp" class="dim small"></p>
+        <div id="alignBox" class="align" hidden><span class="dim small">Line both up at</span><div id="alignAt" class="seg"></div></div>
+        <div id="handBox" class="align" hidden><span class="dim small">Move only the correct form</span><button id="refPrev" class="icon-btn" aria-label="Correct form back one frame"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#prev"/></svg></button><button id="refNext" class="icon-btn" aria-label="Correct form forward one frame"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#next"/></svg></button><button id="lockBtn" class="btn">Line up here</button><button id="clearBtn" class="btn quiet">Start again</button></div>
+        <div id="timeGaps" class="gaps"></div>
       </div>
       <div class="rows">
         <div class="seg" data-group="view"><button data-v="overlay">Together</button><button data-v="side">Apart</button><button data-v="user">You</button><button data-v="ref">Correct</button></div>
@@ -106,7 +115,6 @@
       <div class="fix-head"><h2>What to fix</h2><div id="fixNav"><button id="prevFix" class="icon-btn" aria-label="Previous fix"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#left"/></svg></button><button id="nextFix" class="icon-btn" aria-label="Next fix"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#right"/></svg></button></div></div>
       <div id="issues"></div>
       <div id="goodBox" class="good" hidden><h2>Already right</h2><ul id="goodList"></ul></div>
-      <div id="tempoBox" class="tempo" hidden></div>
       <details class="tips"><summary>Every measurement</summary><div id="table" class="table-wrap"></div></details>
       <button id="againBtn" class="btn again"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#again"/></svg>Check another video</button>
     </div>
