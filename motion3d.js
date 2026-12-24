@@ -6,6 +6,8 @@
 //  4. aligner:   puts both skeletons on one stage (same size, same facing, feet on the floor)
 
 import { V, SEG, fk, rebuild, clearBody } from './human.js';
+import { STEPS, armInput, armDepth, hasNet } from './armnet.js';
+import './arm-weights.js';
 
 // ---------- sports ----------
 export const SPORTS = {
@@ -69,7 +71,7 @@ const gauss1 = (a, sigma) => { const r = Math.ceil(sigma * 2.5), n = a.length, o
 
 // How far to trust the AI's depth for each part (sz), which of its two depth guesses to use (gain / from2d), and its steady habit of placing legs too far back
 // and the head too far forward (bias). Measured against rendered movements where the true pose is known.
-export const T = { sp: 0.15, move: 0.16, fov: 58,
+export const T = { net: 1, netTrust: 1, sp: 0.15, move: 0.16, fov: 58,
   uarm: { sz: 0.3 }, farm: { sz: 0.3, gain: 0, from2d: 0.25 }, thigh: { sz: 0.2, gain: 0.5, from2d: 0.15, bias: 0.19 }, shank: { sz: 0.16, bias: 0.14 },
   spine: { sz: 0.12, bias: 0.05 }, shX: { sz: 0.15, bias: 0, gain: 0, from2d: 0.32 }, hipX: { sz: 0.14, bias: 0, gain: 0, from2d: 0.22 }, neck: { sz: 0.15, gain: 0.34, bias: -0.1 } };
 export function buildBody(cap, { mirror = false } = {}) {
@@ -112,13 +114,19 @@ export function buildBody(cap, { mirror = false } = {}) {
   { const first = sRaw.find((x) => x > 0) || 1; for (let i = 0; i < n && !sRaw[i]; i++) sRaw[i] = first; }
   const scale = gauss1(sRaw, fps * 0.35); // metres per picture height
 
+  // arms: ask the small depth network, using a few frames either side
+  const near = (i) => { i = clamp(Math.round(i), 0, n - 1); for (let d = 0; d < n; d++) { if (world[i - d]) return i - d; if (world[i + d]) return i + d; } };
+  const armFeat = (i, s) => STEPS.flatMap((d) => { const q = near(i + (d * fps) / 30); return armInput(world[q], img[q], vis[q], scale[i], k3, s); });
+  cap.dump?.(armFeat);
+  const armZ = hasNet() && T.net ? [0, 1].map((s) => world.map((_, i) => armDepth(armFeat(i, s)))) : null;
+
   // Direction of a limb. The AI is good at the angle it sees in the picture (a few degrees off) but
   // poor at depth (20 degrees or more). So the angle comes from the picture, and depth is worked out from
   // how short the limb looks, using the AI's depth as a hint and the whole clip to stop it flipping.
   const at = (k) => (A) => A[k], hipM = (A) => mid(A[23], A[24]), shM = (A) => mid(A[11], A[12]), earM = (A) => mid(A[7], A[8]);
   const NZ = 49, zs = Array.from({ length: NZ }, (_, j) => Math.sin(((j / (NZ - 1)) * 2 - 1) * Math.PI / 2)), flatOf = zs.map((z) => Math.sqrt(1 - z * z));
   let pic = img; // picture positions, later corrected for perspective
-  const depth = (a, b, L, { sz, bias = 0, gain = 1, from2d = 0, sp = T.sp, move = T.move }) => {
+  const depth = (a, b, L, { sz, bias = 0, gain = 1, from2d = 0, sp = T.sp, move = T.move, hint = null }) => {
     const back = [], flat = new Array(n).fill(null); let cost = new Float32Array(NZ), started = false;
     for (let i = 0; i < n; i++) {
       const from = new Uint8Array(NZ), next = new Float32Array(NZ);
@@ -128,8 +136,8 @@ export function buildBody(cap, { mirror = false } = {}) {
       }
       if (world[i]) {
         const w = V.norm(sub(b(world[i]), a(world[i]))), v = V.mul(sub(b(pic[i]), a(pic[i])), scale[i] / L), l = Math.hypot(v[0], v[1]);
-        flat[i] = l > 1e-4 ? [v[0] / l, v[1] / l, l] : [0, -1, 0]; const zAI = clamp(gain * w[2] + from2d * ((b(img[i])[2] - a(img[i])[2]) * scale[i]) / L + bias, -0.98, 0.98);
-        for (let j = 0; j < NZ; j++) { const e = (flatOf[j] - Math.min(l, 1.02)) / sp, h = (zs[j] - zAI) / sz; next[j] += Math.min(e * e, 9) + Math.min(h * h, 9); }
+        flat[i] = l > 1e-4 ? [v[0] / l, v[1] / l, l] : [0, -1, 0]; let sd = sz; if (hint) sd = clamp(hint(i)[1] * T.netTrust, 0.08, 1); const zAI = hint ? hint(i)[0] : clamp(gain * w[2] + from2d * ((b(img[i])[2] - a(img[i])[2]) * scale[i]) / L + bias, -0.98, 0.98);
+        for (let j = 0; j < NZ; j++) { const e = (flatOf[j] - Math.min(l, 1.02)) / sp, h = (zs[j] - zAI) / sd; next[j] += Math.min(e * e, 9) + Math.min(h * h, 9); }
         started = true;
       }
       cost = next; back.push(from);
@@ -148,7 +156,7 @@ export function buildBody(cap, { mirror = false } = {}) {
     dir.shX = depth(at(12), at(11), SEG.shHalf * 2, { ...T.shX, bias: T.shX.bias * M });
     dir.hipX = depth(at(24), at(23), SEG.hipHalf * 2, { ...T.hipX, bias: T.hipX.bias * M });
     dir.neck = depth(shM, earM, SEG.neck, T.neck);
-    for (const [name, s, a, b, seg] of LIMBS) (dir[name] ??= [])[s] = depth(at(a), at(b), SEG[seg], T[name]);
+    for (const [name, s, a, b, seg] of LIMBS) (dir[name] ??= [])[s] = depth(at(a), at(b), SEG[seg], armZ && name.endsWith('arm') ? { ...T[name], hint: (i) => [armZ[s][i][name === 'uarm' ? 0 : 1], armZ[s][i][name === 'uarm' ? 2 : 3]] } : T[name]);
     if (pass || !T.fov) break;
     pic = img.map((I, i) => {
       if (!I) return null;

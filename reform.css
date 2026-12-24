@@ -84,7 +84,7 @@ input[type=range]:active::-webkit-slider-thumb { transform: scale(1.18); }
 .on-court .morph { --rail: rgba(255,255,255,.35); --fill: var(--ball); }
 .legend { left: 16px; top: 14px; display: flex; gap: 16px; font-size: 13.5px; font-weight: 650; pointer-events: none; }
 .legend span { display: flex; align-items: center; gap: 7px; }
-.sw { width: 12px; height: 12px; border-radius: 50%; background: #fff; box-shadow: inset 0 0 0 1.5px rgba(11,42,32,.35); display: inline-block; flex: none; }
+.sw { width: 12px; height: 12px; border-radius: 50%; background: var(--you, #fff); box-shadow: inset 0 0 0 1.5px rgba(11,42,32,.35); display: inline-block; flex: none; }
 .sw.ref { background: var(--ball); } .sw.off { background: var(--off); }
 .cams { right: 12px; top: 8px; display: flex; }
 .cams button { min-height: 40px; border: 0; background: none; color: rgba(255,255,255,.78); font-weight: 620; font-size: 13.5px; padding: 6px 9px; }
@@ -181,8 +181,10 @@ footer { padding: 26px clamp(18px, 5vw, 80px) 44px; color: var(--dim); font-size
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; } }
 
 /* header tools: character and dark mode */
-.tools { display: flex; gap: 8px; position: relative; } .tools .toggle { min-height: 42px; } .chars { position: absolute; z-index: 40; right: 0; top: calc(100% + 8px); width: min(400px, calc(100vw - 28px)); background: var(--paper); border: 1.5px solid var(--line); border-radius: 10px; padding: 12px; box-shadow: 0 18px 44px -14px rgba(4,20,15,.45); display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; transform-origin: 90% 0; animation: drop .28s var(--ease); } @keyframes drop { from { opacity: 0; transform: translateY(-8px) scale(.97); } }
+.tools { display: flex; gap: 8px; position: relative; } .tools .toggle { min-height: 42px; } .chars { position: absolute; z-index: 40; right: 0; top: calc(100% + 8px); width: min(400px, calc(100vw - 28px)); background: var(--paper); border: 1.5px solid var(--line); border-radius: 10px; padding: 12px; box-shadow: 0 18px 44px -14px rgba(4,20,15,.45); display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; transform-origin: 90% 0; animation: drop .28s var(--ease); } @keyframes drop { from { opacity: 0; transform: translateY(-8px) scale(.97); } }
 .chars button { border: 0; background: var(--tile); color: var(--ink); border-radius: var(--r); padding: 0 0 8px; overflow: hidden; font-size: 13px; font-weight: 640; line-height: 1.15; } .chars canvas { width: 100%; aspect-ratio: 3/4; display: block; background: var(--court); margin-bottom: 7px; } .chars button:hover canvas { background: var(--court-hi); } .chars button.on { background: var(--pick); color: var(--page); } .chars button.on canvas { box-shadow: inset 0 0 0 3px var(--ball); }
+.chars canvas { aspect-ratio: 4/5; }
+.tints { grid-column: 1 / -1; display: flex; gap: 6px; padding-top: 4px; } .chars .tints button { flex: 1; min-height: 44px; padding: 0; border-radius: var(--r); background: var(--tile); display: grid; place-items: center; } .tints button::before { content: ''; width: 24px; height: 24px; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px rgba(0,0,0,.18); } .chars .tints button.on { background: var(--tile); box-shadow: inset 0 0 0 2.5px var(--pick); }
 .stage3d, body, .slot, .panel, .cnt { transition: background-color .3s; }
 @media (max-width: 700px) { .top { gap: 8px 12px; } .tools .toggle span { display: none; } .tools .toggle { padding: 8px 10px; } }
 @media (max-width: 400px) { .logo { font-size: 18px; } .nav { gap: 10px; font-size: 14px; } }

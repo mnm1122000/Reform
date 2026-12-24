@@ -79,7 +79,7 @@ export const MOTIONS = {
 };
 MOTIONS.other = MOTIONS.dance;
 
-function solve(k) {
+export function solve(k) {
   // ly: a golfer keeps tilting toward the ball while the hips turn
   const X = yawX(k.py), F = yawV(k.ly * k.py), l = k.ln * rad, s = k.sd * rad;
   const spine = V.norm(V.add(V.add([0, Math.cos(l) * Math.cos(s), 0], V.mul(F, Math.sin(l))), V.mul(X, Math.sin(s))));

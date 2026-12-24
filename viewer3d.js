@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { get } from './human.js';
-import { makeFigure, getChar, PICK, COLORS } from './characters.js';
+import { makeFigure, getChar, getTint, PICK, COLORS } from './characters.js';
 export { PICK, COLORS };
 const v3 = (a) => new THREE.Vector3(a[0], a[1], a[2]);
 const THEME = { light: { bg: 0x0c5a44, floor: 0x0f6a50, sky: 0xffffff, ground: 0x2c7a62, line: 0.62 }, dark: { bg: 0x0d1513, floor: 0x15211d, sky: 0xdfeae5, ground: 0x24352f, line: 0.34 } };
@@ -186,7 +186,7 @@ export async function snapPoses(jobs, w = 180, h = 240) {
     const sun = new THREE.DirectionalLight(0xfff6e6, 2.4); sun.position.set(2, 4, 3); scene.add(sun);
     snapper = { r, scene, figs: {}, cam: new THREE.PerspectiveCamera(26, w / h, 0.1, 20) };
   }
-  const body = (snapper.figs[char] ??= await makeFigure(char, false));
+  const body = (snapper.figs[`${char}-${getTint()}`] ??= await makeFigure(char, false));
   const { r, scene, cam } = snapper; for (const f of Object.values(snapper.figs)) scene.remove(f.group); scene.add(body.group); body.tick(0); r.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix();
   for (const { canvas, P, mirror, tight } of jobs) {
     if (!P) continue;
