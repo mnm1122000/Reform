@@ -5,7 +5,7 @@
 //                scores them, splits into phases and writes plain-words fixes
 //  4. aligner:   puts both skeletons on one stage (same size, same facing, feet on the floor)
 
-import { V, SEG, fk, rebuild } from './human.js';
+import { V, SEG, fk, rebuild, clearBody } from './human.js';
 
 // ---------- sports ----------
 export const SPORTS = {
@@ -67,6 +67,11 @@ const gaussAt = (n, i, sigma, read, weight) => { // weighted gaussian average of
 };
 const gauss1 = (a, sigma) => { const r = Math.ceil(sigma * 2.5), n = a.length, out = new Float32Array(n); for (let i = 0; i < n; i++) { let s = 0, w = 0; for (let j = Math.max(0, i - r); j <= Math.min(n - 1, i + r); j++) { const k = Math.exp(-((j - i) ** 2) / (2 * sigma * sigma)); s += a[j] * k; w += k; } out[i] = s / w; } return out; };
 
+// How far to trust the AI's depth for each part (sz), which of its two depth guesses to use (gain / from2d), and its steady habit of placing legs too far back
+// and the head too far forward (bias). Measured against rendered movements where the true pose is known.
+export const T = { sp: 0.15, move: 0.16, fov: 58,
+  uarm: { sz: 0.3 }, farm: { sz: 0.3, gain: 0, from2d: 0.25 }, thigh: { sz: 0.2, gain: 0.5, from2d: 0.15, bias: 0.19 }, shank: { sz: 0.16, bias: 0.14 },
+  spine: { sz: 0.12, bias: 0.05 }, shX: { sz: 0.15, bias: 0, gain: 0, from2d: 0.32 }, hipX: { sz: 0.14, bias: 0, gain: 0, from2d: 0.22 }, neck: { sz: 0.15, gain: 0.34, bias: -0.1 } };
 export function buildBody(cap, { mirror = false } = {}) {
   const n = cap.world.length, fps = cap.fps;
   const seen = cap.world.map((w, i) => !!w && !!cap.frames[i]);
@@ -79,7 +84,7 @@ export function buildBody(cap, { mirror = false } = {}) {
     const w = cap.world[i], f = cap.frames[i], W = [], I = [], Q = [];
     for (let k = 0; k < 33; k++) {
       const s = mirror ? MIRROR[k] : k, m = mirror ? -1 : 1;
-      W.push([m * w[s * 4], -w[s * 4 + 1], -w[s * 4 + 2]]); I.push([m * f[s * 4] * cap.aspect, -f[s * 4 + 1], 0]); Q.push(f[s * 4 + 3] ?? 1);
+      W.push([m * w[s * 4], -w[s * 4 + 1], -w[s * 4 + 2]]); I.push([m * f[s * 4] * cap.aspect, -f[s * 4 + 1], -f[s * 4 + 2] * cap.aspect]); Q.push(f[s * 4 + 3] ?? 1);
     }
     world.push(W); img.push(I); vis.push(Q);
   }
@@ -107,26 +112,63 @@ export function buildBody(cap, { mirror = false } = {}) {
   { const first = sRaw.find((x) => x > 0) || 1; for (let i = 0; i < n && !sRaw[i]; i++) sRaw[i] = first; }
   const scale = gauss1(sRaw, fps * 0.35); // metres per picture height
 
-  // direction of a limb: sideways and up from the picture, depth from its known real length
-  const lift = (i, a, b, L) => {
-    const w = V.norm(sub(b(world[i]), a(world[i]))), p = V.mul(sub(b(img[i]), a(img[i])), scale[i] / L);
-    const flat = Math.min(1, p[0] * p[0] + p[1] * p[1]);
-    const z = Math.sqrt(1 - flat) * (Math.abs(w[2]) < 0.12 ? w[2] / 0.12 : Math.sign(w[2]));
-    // a limb that looks almost full length is nearly flat to the camera: tiny errors would fake a bend, so trust the AI's depth there
-    const t = clamp((0.92 - flat) / 0.4, 0, 1), k = 0.5 * t;
-    return V.norm([0.7 * p[0] + 0.3 * w[0], 0.7 * p[1] + 0.3 * w[1], k * z + (1 - k) * w[2] * (0.8 + 0.2 * t)]);
+  // Direction of a limb. The AI is good at the angle it sees in the picture (a few degrees off) but
+  // poor at depth (20 degrees or more). So the angle comes from the picture, and depth is worked out from
+  // how short the limb looks, using the AI's depth as a hint and the whole clip to stop it flipping.
+  const at = (k) => (A) => A[k], hipM = (A) => mid(A[23], A[24]), shM = (A) => mid(A[11], A[12]), earM = (A) => mid(A[7], A[8]);
+  const NZ = 49, zs = Array.from({ length: NZ }, (_, j) => Math.sin(((j / (NZ - 1)) * 2 - 1) * Math.PI / 2)), flatOf = zs.map((z) => Math.sqrt(1 - z * z));
+  let pic = img; // picture positions, later corrected for perspective
+  const depth = (a, b, L, { sz, bias = 0, gain = 1, from2d = 0, sp = T.sp, move = T.move }) => {
+    const back = [], flat = new Array(n).fill(null); let cost = new Float32Array(NZ), started = false;
+    for (let i = 0; i < n; i++) {
+      const from = new Uint8Array(NZ), next = new Float32Array(NZ);
+      if (started) for (let j = 0; j < NZ; j++) { // smoothest path through depth over time
+        let best = 1e9, bk = j; for (let q = Math.max(0, j - 12); q <= Math.min(NZ - 1, j + 12); q++) { const d = ((j - q) * (Math.PI / (NZ - 1))) / (move / Math.sqrt(fps / 30)), c = cost[q] + d * d; if (c < best) { best = c; bk = q; } }
+        next[j] = best; from[j] = bk;
+      }
+      if (world[i]) {
+        const w = V.norm(sub(b(world[i]), a(world[i]))), v = V.mul(sub(b(pic[i]), a(pic[i])), scale[i] / L), l = Math.hypot(v[0], v[1]);
+        flat[i] = l > 1e-4 ? [v[0] / l, v[1] / l, l] : [0, -1, 0]; const zAI = clamp(gain * w[2] + from2d * ((b(img[i])[2] - a(img[i])[2]) * scale[i]) / L + bias, -0.98, 0.98);
+        for (let j = 0; j < NZ; j++) { const e = (flatOf[j] - Math.min(l, 1.02)) / sp, h = (zs[j] - zAI) / sz; next[j] += Math.min(e * e, 9) + Math.min(h * h, 9); }
+        started = true;
+      }
+      cost = next; back.push(from);
+    }
+    let j = 0; for (let q = 1; q < NZ; q++) if (cost[q] < cost[j]) j = q;
+    const out = new Array(n).fill(null);
+    for (let i = n - 1; i >= 0; i--) { if (flat[i]) out[i] = [flat[i][0] * flatOf[j], flat[i][1] * flatOf[j], zs[j]]; if (i) j = back[i][j]; }
+    return out;
   };
-  const at = (k) => (A) => A[k], hipM = (A) => mid(A[23], A[24]), shM = (A) => mid(A[11], A[12]);
+  const M = mirror ? -1 : 1, dir = {};
+  // two passes: the first finds roughly how far forward each joint is, the second undoes perspective
+  // (a hand reaching toward the camera looks bigger and further from the middle than it is)
+  const cx = (M * cap.aspect) / 2, tall = 2 * Math.tan((T.fov / DEG) / 2) / Math.max(1, cap.aspect);
+  for (let pass = 0; pass < 2; pass++) {
+    dir.spine = depth(hipM, shM, SEG.torso, T.spine);
+    dir.shX = depth(at(12), at(11), SEG.shHalf * 2, { ...T.shX, bias: T.shX.bias * M });
+    dir.hipX = depth(at(24), at(23), SEG.hipHalf * 2, { ...T.hipX, bias: T.hipX.bias * M });
+    dir.neck = depth(shM, earM, SEG.neck, T.neck);
+    for (const [name, s, a, b, seg] of LIMBS) (dir[name] ??= [])[s] = depth(at(a), at(b), SEG[seg], T[name]);
+    if (pass || !T.fov) break;
+    pic = img.map((I, i) => {
+      if (!I) return null;
+      const z = new Float32Array(33), d = scale[i] / tall, S = dir.spine[i][2] * SEG.torso;
+      for (let s = 0; s < 2; s++) {
+        const g = s ? -1 : 1; z[23 + s] = g * dir.hipX[i][2] * SEG.hipHalf; z[25 + s] = z[23 + s] + dir.thigh[s][i][2] * SEG.thigh; z[27 + s] = z[25 + s] + dir.shank[s][i][2] * SEG.shank;
+        z[11 + s] = S + g * dir.shX[i][2] * SEG.shHalf; z[13 + s] = z[11 + s] + dir.uarm[s][i][2] * SEG.uarm; z[15 + s] = z[13 + s] + dir.farm[s][i][2] * SEG.farm; z[7 + s] = S + dir.neck[i][2] * SEG.neck;
+      }
+      return I.map((p, k) => { const f = 1 - z[k] / d; return [cx + (p[0] - cx) * f, -0.5 + (p[1] + 0.5) * f, 0]; });
+    });
+  }
   const raw = world.map((W, i) => {
     if (!W) return null;
-    const D = { uarm: [], farm: [], thigh: [], shank: [], hand: [], handW: [], foot: [] }, q = vis[i];
-    for (const [name, s, a, b, seg] of LIMBS) D[name][s] = lift(i, at(a), at(b), SEG[seg]);
-    D.spine = lift(i, hipM, shM, SEG.torso);
-    D.hipX = V.norm(sub(W[23], W[24])); D.shX = V.norm(sub(W[11], W[12]));
-    const ear = mid(W[7], W[8]); D.neck = V.norm(V.add(V.norm(sub(ear, shM(W))), V.mul(D.spine, 0.35)));
+    const D = { hand: [], handW: [], foot: [] }, q = vis[i];
+    for (const name of ['uarm', 'farm', 'thigh', 'shank']) D[name] = [dir[name][0][i], dir[name][1][i]];
+    for (const name of ['spine', 'shX', 'hipX', 'neck']) D[name] = dir[name][i];
+    const ear = earM(W);
     D.headX = V.norm(sub(W[7], W[8])); D.headZ = V.norm(sub(W[0], ear));
     for (let s = 0; s < 2; s++) {
-      D.hand[s] = V.norm(V.add(V.norm(sub(mid(W[19 + s], W[17 + s]), W[15 + s])), V.mul(D.farm[s], 0.6)));
+      D.hand[s] = V.norm(V.add(V.norm(sub(mid(W[19 + s], W[17 + s]), W[15 + s])), V.mul(D.farm[s], 1.2)));
       D.handW[s] = V.norm(sub(W[19 + s], W[17 + s]), [0, 0, 1]); D.foot[s] = V.norm(sub(W[31 + s], W[29 + s]), [0, 0, 1]);
     }
     D.conf = { uarm: [q[13], q[14]], farm: [q[15], q[16]], hand: [q[15], q[16]], handW: [q[15], q[16]], thigh: [q[25], q[26]], shank: [q[27], q[28]], foot: [q[31], q[32]] };
@@ -161,7 +203,7 @@ export function buildBody(cap, { mirror = false } = {}) {
       for (const D of clean) for (const key of Object.keys(SIG)) D[key] = Array.isArray(D[key][0]) ? D[key].map(rot) : rot(D[key]);
     }
   }
-  const frames = clean.map((D) => { limits(D); flatFeet(D); return fk(D); });
+  const frames = clean.map((D) => { limits(D); flatFeet(D); return fk(clearBody(D)); });
   const root = plantFeet(frames, clean, img, scale, fps);
   return { n, fps, frames, root, H: SEG.torso + SEG.thigh + SEG.shank, mirror, valid, seen: seen.filter(Boolean).length / n };
 }

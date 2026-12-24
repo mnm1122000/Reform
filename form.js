@@ -6,7 +6,7 @@ import { motionBody, motionAt } from './motions.js';
 import { Demo } from './demo.js';
 import { V, get } from './human.js';
 import { helperAvailable, fetchViaHelper, linkGuideHtml, siteName } from './links.js';
-import { $, icon, esc, toast, setSeg, fillRange, lerpP } from './ui.js';
+import { $, icon, esc, toast, setSeg, fillRange, lerpP, cssVar } from './ui.js';
 
 const F = {
   sport: SPORTS[localStorage.getItem('reform-sport')] ? localStorage.getItem('reform-sport') : 'golf',
@@ -34,7 +34,7 @@ const KEY_T = { golf: 1.15, bowling: 1.6, badminton: 1.15, tennis: 1.12, basketb
     const b = document.createElement('button'); b.className = 'sport'; b.dataset.k = k; b.innerHTML = `<canvas width="10" height="10"></canvas>${s.name}`;
     b.onclick = () => pickSport(k); $('sports').append(b); jobs.push({ canvas: b.firstChild, P: motionAt(k, KEY_T[k]).P, tight: true });
   }
-  snapPoses(jobs, 200, 200).catch(() => {});
+  const snap = () => snapPoses(jobs, 200, 200).catch(() => {}); snap(); addEventListener('reform-char', snap);
 }
 function pickSport(k) {
   F.sport = k; localStorage.setItem('reform-sport', k); demo.sport = k; demo.t = 0; $('demoName').textContent = SPORTS[k].name;
@@ -220,13 +220,14 @@ function renderPhases() {
 function drawTrack() {
   const cv = $('trackCanvas'), host = $('track'), dpr = Math.min(2, devicePixelRatio || 1); cv.width = host.clientWidth * dpr; cv.height = host.clientHeight * dpr;
   const x = cv.getContext('2d'), W = cv.width, H = cv.height, n = F.user.n, [a, b] = R().U.range, X = (i) => (i / n) * W;
-  x.fillStyle = '#c8d6cf'; x.fillRect(X(a), 0, X(b) - X(a), H);
+  x.fillStyle = cssVar('--on'); x.fillRect(X(a), 0, X(b) - X(a), H);
+  const cG = cssVar('--bar-good'), cM = cssVar('--bar-mid'), cO = cssVar('--bar-off');
   if (R().err) { // the taller and more orange, the further off you are
-    for (let i = a; i < b; i++) { const e = Math.min(1, R().err[i] / 26), h = Math.max(3 * dpr, e * (H - 8 * dpr)); x.fillStyle = e < 0.28 ? '#0f7a55' : e < 0.5 ? '#d59a00' : '#ff4b1f'; x.fillRect(X(i), H - h, X(i + 1) - X(i) + 0.6, h); }
+    for (let i = a; i < b; i++) { const e = Math.min(1, R().err[i] / 26), h = Math.max(3 * dpr, e * (H - 8 * dpr)); x.fillStyle = e < 0.28 ? cG : e < 0.5 ? cM : cO; x.fillRect(X(i), H - h, X(i + 1) - X(i) + 0.6, h); }
   }
-  x.fillStyle = '#fff'; for (const p of phasesOf().slice(1)) x.fillRect(X(p.a) - dpr, 0, 2 * dpr, H);
+  x.fillStyle = cssVar('--page'); for (const p of phasesOf().slice(1)) x.fillRect(X(p.a) - dpr, 0, 2 * dpr, H);
 }
-addEventListener('resize', () => { if (F.result && !$('results').hidden) drawTrack(); });
+for (const ev of ['resize', 'reform-theme']) addEventListener(ev, () => { if (F.result && !$('results').hidden) drawTrack(); });
 {
   const host = $('track'), go = (e) => { const r = host.getBoundingClientRect(); seek(((e.clientX - r.left) / r.width) * dur()); };
   host.addEventListener('pointerdown', (e) => { F.drag = true; setPlaying(false); host.setPointerCapture(e.pointerId); go(e); }); host.addEventListener('pointermove', (e) => F.drag && go(e));

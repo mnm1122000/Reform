@@ -288,7 +288,7 @@ function renderBreakdown() {
     box.appendChild(grid);
     host.appendChild(box);
   }
-  if (snaps.length) snapPoses(snaps, 180, 240).catch(() => {});
+  S.snaps = snaps; if (snaps.length) snapPoses(snaps, 180, 240).catch(() => {});
 }
 
 // ---------------- beat timeline (tap / drag to jump) ----------------
@@ -571,3 +571,4 @@ $('linkForm').addEventListener('submit', async (e) => {
 });
 
 applyView();
+addEventListener('reform-char', () => { if (S.snaps?.length) snapPoses(S.snaps, 180, 240).catch(() => {}); });

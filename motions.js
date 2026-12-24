@@ -1,23 +1,23 @@
 // motions.js — built-in example movements, posed by hand with inverse kinematics.
 // They exist so you can try Reform without a video. They are illustrations, not coaching data.
-import { V, SEG, fk, ik2 } from './human.js';
+import { V, SEG, fk, ik2, clearBody } from './human.js';
 const rad = Math.PI / 180, yawV = (d) => [Math.sin(d * rad), 0, Math.cos(d * rad)], yawX = (d) => [Math.cos(d * rad), 0, -Math.sin(d * rad)];
 // h hips · py/sy hip + shoulder turn (+ = own left) · ln forward lean · sd side lean · L/R hands
 // fL/fR feet [x, height, z, turn] · c club direction · g gaze [x,y,z]
-const base = { h: [0, 0.915, 0], py: 0, sy: 0, ln: 4, sd: 0, L: [0.24, 0.9, 0.12], R: [-0.24, 0.9, 0.12], fL: [0.13, 0, 0, 10], fR: [-0.13, 0, 0, -10], g: [0, 1.45, 3], c: [0, -1, 0] };
+const base = { ly: 1, h: [0, 0.915, 0], py: 0, sy: 0, ln: 4, sd: 0, L: [0.24, 0.9, 0.12], R: [-0.24, 0.9, 0.12], fL: [0.13, 0, 0, 10], fR: [-0.13, 0, 0, -10], g: [0, 1.45, 3], c: [0, -1, 0] };
 const seq = (first, ...ks) => { let p = { ...base, ...first }; const out = [p]; for (const k of ks) { p = { ...p, ...k }; out.push(p); } return out; };
 const mirrorSum = (k, d) => ({ ...k, ...Object.fromEntries(Object.entries(d).map(([q, v]) => [q, Array.isArray(v) ? k[q].map((x, i) => x + v[i]) : k[q] + v])) });
 
-const golfFeet = { fL: [0.23, 0, 0, 14], fR: [-0.23, 0, 0, -6], g: [0.02, 0, 0.75] };
+const golfFeet = { ly: 0, fL: [0.23, 0, 0, 14], fR: [-0.23, 0, 0, -6], g: [0.02, 0, 0.75] };
 export const MOTIONS = {
   golf: { prop: 'club', len: 3.0, ref: seq(
     { t: 0, ...golfFeet, h: [0, 0.86, -0.1], ln: 34, L: [0.02, 0.77, 0.32], R: [-0.02, 0.73, 0.33], c: [0, -0.8, 0.6] },
     { t: 0.35 }, { t: 0.75, py: -18, sy: -45, L: [-0.36, 0.92, 0.3], R: [-0.4, 0.9, 0.27], c: [-0.8, 0.35, 0.2] },
-    { t: 1.15, py: -42, sy: -90, h: [-0.03, 0.86, -0.1], L: [-0.34, 1.5, 0.1], R: [-0.37, 1.52, 0.06], c: [0.75, 0.25, 0.25] },
+    { t: 1.15, py: -42, sy: -90, h: [-0.03, 0.86, -0.1], L: [-0.36, 1.46, 0.02], R: [-0.4, 1.47, -0.03], c: [0.8, 0.2, 0.35] },
     { t: 1.32, py: -8, sy: -55, h: [0.05, 0.85, -0.1], L: [-0.32, 1.08, 0.26], R: [-0.36, 1.07, 0.22], c: [-0.5, 0.75, -0.2] },
     { t: 1.46, py: 35, sy: 8, h: [0.09, 0.87, -0.09], L: [0.1, 0.78, 0.31], R: [0.07, 0.74, 0.32], c: [0.05, -0.8, 0.6], fR: [-0.21, 0.03, 0.02, 8] },
     { t: 1.62, py: 62, sy: 48, ln: 28, L: [0.52, 1.02, 0.28], R: [0.5, 1.0, 0.3], c: [0.8, 0.3, 0.2], fR: [-0.18, 0.08, 0.04, 26] },
-    { t: 2.0, py: 88, sy: 112, ln: 4, h: [0.15, 0.905, -0.02], L: [0.2, 1.5, -0.32], R: [0.24, 1.52, -0.26], c: [-0.7, -0.4, -0.5], fR: [-0.13, 0.15, 0.06, 55], g: [3, 1.4, 0.4] }, { t: 2.5 }),
+    { t: 2.0, py: 88, sy: 112, ln: 4, h: [0.15, 0.905, -0.02], L: [0.4, 1.52, -0.16], R: [0.44, 1.52, -0.1], c: [-0.75, -0.35, -0.5], fR: [-0.13, 0.15, 0.06, 55], g: [3, 1.4, 0.4] }, { t: 2.5 }),
     fault: (k, u) => mirrorSum(k, { ln: 6 + 8 * u, sy: k.sy < -30 ? 30 : 0, h: [0, 0.035, 0], R: k.t > 1 && k.t < 1.4 ? [0.02, -0.12, 0.12] : [0, 0, 0], L: k.t > 1 && k.t < 1.4 ? [0.05, -0.16, 0.1] : [0, 0, 0] }) },
   bowling: { len: 3.0, ref: seq(
     { t: 0, R: [-0.12, 1.12, 0.3], L: [0.06, 1.1, 0.3], ln: 10, fL: [0.1, 0, 0, 0], fR: [-0.1, 0, 0, 0], g: [0, 0.4, 5] },
@@ -80,7 +80,8 @@ export const MOTIONS = {
 MOTIONS.other = MOTIONS.dance;
 
 function solve(k) {
-  const X = yawX(k.py), F = yawV(k.py), l = k.ln * rad, s = k.sd * rad;
+  // ly: a golfer keeps tilting toward the ball while the hips turn
+  const X = yawX(k.py), F = yawV(k.ly * k.py), l = k.ln * rad, s = k.sd * rad;
   const spine = V.norm(V.add(V.add([0, Math.cos(l) * Math.cos(s), 0], V.mul(F, Math.sin(l))), V.mul(X, Math.sin(s))));
   const sx0 = yawX(k.sy), shX = V.norm(V.mad(sx0, spine, -V.dot(sx0, spine))), sF = V.cross(shX, spine), shM = V.mad(k.h, spine, SEG.torso);
   const D = { hipX: X, shX, spine, uarm: [], farm: [], hand: [], handW: [], thigh: [], shank: [], foot: [] };
@@ -93,7 +94,7 @@ function solve(k) {
   });
   const look = V.norm(V.sub(k.g, V.mad(shM, spine, 0.2))), hz = V.norm(V.add(V.mul(look, 0.8), V.mul(sF, 0.35)));
   D.headZ = hz; D.headX = V.norm(V.cross([0, 1, 0], hz), shX); D.neck = V.norm(V.add(spine, [0, 0.8, 0]));
-  return fk(D, k.h);
+  return fk(clearBody(D, k.h), k.h);
 }
 const mixKey = (ks, t) => {
   let i = 0; while (i < ks.length - 2 && t > ks[i + 1].t) i++;

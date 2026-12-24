@@ -7,6 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="description" content="Your video and the correct form as two 3D bodies, timed together, with exactly what to change." />
+  <script>document.documentElement.dataset.theme = localStorage.getItem('reform-theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');</script>
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" href="icon.svg" />
   <link rel="apple-touch-icon" href="icon.svg" />
@@ -70,7 +71,7 @@
     const jobs = [], cells = [];
     for (let i = 0; i < 8; i++) { const b = document.createElement('button'); b.setAttribute('aria-label', `Count ${i + 1}`); b.innerHTML = `<canvas></canvas><span class="num">${i + 1}</span>`; b.onclick = () => { hold = hold === i ? -1 : i; paint(i); }; $('eight').append(b); cells.push(b); jobs.push({ canvas: b.firstChild, P: motionAt('dance', ((i + 1) % 8) * 0.5).P }); }
     let hold = -1, n = 0; const paint = (i) => cells.forEach((c, k) => c.classList.toggle('on', k === i));
-    snapPoses(jobs, 240, 320).catch(() => {});
+    const snap = () => snapPoses(jobs, 240, 320).catch(() => {}); snap(); addEventListener('reform-char', snap);
     if (!matchMedia('(prefers-reduced-motion: reduce)').matches) setInterval(() => { if (hold < 0) paint(n++ % 8); }, 560); else paint(0);
   </script>
 </body>

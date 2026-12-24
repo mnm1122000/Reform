@@ -11,6 +11,7 @@ const ell = (p, c, r) => { const q = sub(p, c), k0 = Math.hypot(q[0] / r[0], q[1
 const R = (k) => get(REST.P, k);
 const Y0 = REST.hipY, SY = Y0 + SEG.torso;
 
+const m3 = (p) => [Math.abs(p[0]), p[1], p[2]];
 // torso cross-sections: height, half width, half depth, centre z
 const PROF = [
   [Y0 - 0.095, 0.075, 0.07, -0.005], [Y0 - 0.03, 0.155, 0.105, -0.008], [Y0 + 0.04, 0.16, 0.108, -0.01], [Y0 + 0.11, 0.142, 0.1, 0],
@@ -30,18 +31,47 @@ function torso(p) {
   let v = cap > 0 ? Math.hypot(Math.max(rad, 0), cap) : rad;
   const ax = Math.abs(p[0]), q = [ax, p[1], p[2]];
   v = smin(v, ell(q, [0.072, Y0 - 0.035, -0.066], [0.078, 0.085, 0.062]), 0.05);          // glutes
-  v = smin(v, ell(q, [0.072, Y0 + 0.385, 0.072], [0.076, 0.055, 0.042]), 0.05);          // chest
+  v = smin(v, ell(q, [0.072, Y0 + 0.39, 0.058], [0.084, 0.065, 0.03]), 0.05);          // chest
   v = smin(v, cone(q, [0.03, SY + 0.06, -0.02], [0.14, SY + 0.0, -0.012], 0.036, 0.034), 0.06); // trapezius
   v = smin(v, cone(p, [0, SY - 0.01, -0.012], [0, SY + 0.13, 0.008], 0.06, 0.054), 0.05); // neck
   return v;
 }
 const EY = SY + SEG.neck;
+// a friendly, rounded head: soft jaw, button nose, no hollow eyes
+const cran = (p, g = 0) => ell(p, [0, EY + 0.032, -0.002], [0.09 + g, 0.106 + g, 0.1 + g]);
 function head(p) {
-  let v = ell(p, [0, EY + 0.03, 0.0], [0.077, 0.1, 0.097]);
-  v = smin(v, ell(p, [0, EY - 0.045, 0.024], [0.055, 0.066, 0.068]), 0.06);
-  v = smin(v, ell(p, [0, EY - 0.01, 0.098], [0.011, 0.026, 0.016]), 0.022); // nose
-  v = smin(v, ell(p, [0, EY + 0.028, 0.085], [0.05, 0.012, 0.014]), 0.03); // brow
-  v = smin(v, ell([Math.abs(p[0]), p[1], p[2]], [0.077, EY - 0.002, -0.008], [0.009, 0.03, 0.018]), 0.008); // ears
+  let v = cran(p);
+  v = smin(v, ell(p, [0, EY - 0.038, 0.02], [0.066, 0.06, 0.07]), 0.075);
+  v = smin(v, ell(p, [0, EY - 0.012, 0.101], [0.0125, 0.012, 0.012]), 0.014);
+  v = smin(v, ell([Math.abs(p[0]), p[1], p[2]], [0.092, EY + 0.0, -0.008], [0.012, 0.026, 0.018]), 0.01);
+  return v;
+}
+// face parts sit on the surface of the head
+const faceZ = (x, y) => { let z = 0.16; for (let i = 0; i < 80; i++) z -= Math.max(0, head([x, y, z]) * 0.8); return z; };
+const eyeY = EY + 0.02, eye = (p) => ell(m3(p), [0.034, eyeY, faceZ(0.034, eyeY) - 0.001], [0.0105, 0.0155, 0.0055]);
+const glint = (p) => ell(m3(p), [0.0375, eyeY + 0.006, faceZ(0.0375, eyeY + 0.006) + 0.004], [0.0032, 0.0038, 0.0025]);
+const arc = (p, pts, r) => { let v = 9; for (let i = 1; i < pts.length; i++) v = Math.min(v, cone(p, pts[i - 1], pts[i], r, r)); return v; };
+const browPts = [-1, 0, 1].map((t) => { const x = 0.036 + t * 0.014, y = EY + 0.053 - 0.004 * t * t - 0.0015 * t; return [x, y, faceZ(x, y)]; });
+const brow = (p) => arc(m3(p), browPts, 0.0034);
+const mouthPts = [-1, -0.6, -0.2, 0.2, 0.6, 1].map((t) => { const x = t * 0.021, y = EY - 0.05 + 0.008 * t * t; return [x, y, faceZ(x, y) - 0.0006]; });
+const mouth = (p) => arc(p, mouthPts, 0.0028);
+const smax = (a, b, k) => -smin(-a, -b, k);
+// hair: a cap over the skull, cut along a hairline that drops from the forehead to the nape
+function cap(p, front, ears, nape) {
+  const z = p[2], y = z > 0 ? EY + ears + (front - ears) * ss(0.0, 0.06, z) : EY + ears + (nape - ears) * ss(0, 0.07, -z);
+  return smax(cran(p, 0.013), (y - p[1]) * 0.8, 0.012);
+}
+function hairShort(p) {
+  let v = cap(p, 0.082, 0.012, -0.05);
+  v = smin(v, ell(p, [0.012, EY + 0.128, 0.028], [0.074, 0.03, 0.07]), 0.03);
+  v = smin(v, ell(p, [-0.03, EY + 0.118, 0.078], [0.045, 0.022, 0.026]), 0.02); // swept fringe
+  return v;
+}
+function hairTail(p) {
+  let v = cap(p, 0.086, 0.0, -0.03);
+  v = smin(v, ell(p, [0.03, EY + 0.1, 0.07], [0.05, 0.026, 0.03]), 0.025);
+  const t = [[0, EY + 0.085, -0.105], [0, EY + 0.075, -0.145], [0, EY + 0.0, -0.165], [0, EY - 0.09, -0.145]], r = [0.02, 0.03, 0.034, 0.008];
+  for (let i = 1; i < 4; i++) v = smin(v, cone(p, t[i - 1], t[i], r[i - 1], r[i]), 0.015);
   return v;
 }
 // limbs are modelled on the athlete's left, mirrored for the right
@@ -78,20 +108,19 @@ function shoe(p0) {
   return -smin(-v, q[1], 0.012); // flat sole
 }
 const aD = norm(sub(W, E)), aN = [-aD[1], aD[0], 0]; // hand frame: along, outward (back of hand), width = z
-function hand(p0) {
-  const d = sub(m(p0), W), q = [dot(d, aN), dot(d, aD), d[2]]; // thickness, length, width
-  let v = ell(q, [0, 0.048, 0.0], [0.0165, 0.058, 0.041]);
-  v = smin(v, cone(q, [0, -0.03, 0], [0, 0.02, 0], 0.0255, 0.022), 0.03);
-  const L = [0.066, 0.076, 0.07, 0.054], z = [0.027, 0.0095, -0.0085, -0.0255];
+function hand(p0) { // relaxed, half-closed hand: reads well hanging loose and holding a club
+  const d = sub(m(p0), W), q = [dot(d, aN), dot(d, aD), d[2]]; // back of hand, length, thumb side
+  let v = ell(q, [0, 0.05, 0.0], [0.0195, 0.052, 0.039]);
+  v = smin(v, cone(q, [0, -0.03, 0], [0, 0.025, 0], 0.026, 0.024), 0.03);
+  const L = [0.92, 1, 0.95, 0.78], z = [0.0275, 0.0095, -0.0085, -0.0255];
   let f = 1;
   for (let i = 0; i < 4; i++) {
-    const b = [0, 0.088 - (i === 3 ? 0.008 : 0), z[i]], k = [-0.007, b[1] + L[i] * 0.55, z[i] * 1.06], t = [-0.02, b[1] + L[i], z[i] * 1.08];
-    const one = smin(cone(q, b, k, 0.0095, 0.0085), cone(q, k, t, 0.0085, 0.007), 0.006);
-    f = Math.min(f, one);
+    let a = [0.002, 0.086, z[i]], ang = 0.5; const seg = [0.034, 0.026, 0.02], rad = [0.0108, 0.0102, 0.0095, 0.0086]; let one = 1;
+    for (let j = 0; j < 3; j++) { const b = [a[0] - Math.sin(ang) * seg[j] * L[i], a[1] + Math.cos(ang) * seg[j] * L[i], z[i] * (1 - 0.03 * j)]; one = smin(one, cone(q, a, b, rad[j], rad[j + 1]), 0.006); a = b; ang += 0.62; }
+    f = smin(f, one, 0.0035);
   }
-  v = smin(v, f, 0.012);
-  v = smin(v, smin(cone(q, [-0.004, 0.02, 0.026], [-0.012, 0.058, 0.05], 0.0145, 0.0105), cone(q, [-0.012, 0.058, 0.05], [-0.018, 0.088, 0.056], 0.0105, 0.008), 0.008), 0.018);
-  return v;
+  v = smin(v, f, 0.014);
+  return smin(v, smin(cone(q, [-0.004, 0.022, 0.026], [-0.018, 0.055, 0.041], 0.0155, 0.012), cone(q, [-0.018, 0.055, 0.041], [-0.034, 0.078, 0.034], 0.012, 0.0095), 0.008), 0.018);
 }
 const trunk = (p) => smin(torso(p), head(p), 0.03);
 const bodySdf = (p) => { let v = smin(trunk(p), arm(p), 0.045); const l = leg(p); v = smin(v, l, 0.04); return v; };
@@ -130,6 +159,7 @@ const grad = (f, p, e = 0.0008) => [0, 1, 2].map((i) => { const a = p.slice(), b
 
 // ---------- skin weights ----------
 function weights(p, part) {
+  if (part === 'head') return [[4, 1], [0, 0], [0, 0], [0, 0]];
   const w = new Map(), addw = (b, v) => { if (v > 1e-4) w.set(b, (w.get(b) || 0) + v); };
   const s = p[0] >= 0 ? 0 : 1, q = m(p);
   if (part === "hand") { const t = ss(-0.02, 0.012, dot(sub(q, W), aD)); addw(BONE.arm[s] + 4, t); addw(BONE.arm[s] + 3, 1 - t); }
@@ -158,35 +188,37 @@ function weights(p, part) {
   return top.map(([b, v]) => [b, v / sum]);
 }
 
-const parts = [
-  ['body', bodySdf, [-0.62, 0.07, -0.18], [0.62, 1.79, 0.18], 0.0125],
-  ['shoe', shoe, [0.09, -0.02, -0.1], [0.27, 0.17, 0.22], 0.0085],
-  ['hand', hand, [W[0] - 0.09, W[1] - 0.2, -0.07], [W[0] + 0.2, W[1] + 0.06, 0.08], 0.0052],
-];
-const PO = [], NO = [], SI = [], SW = [], IX = [];
-for (const [name, f, lo, hi, h] of parts) for (const mir of name === 'body' ? [1] : [1, -1]) {
+// part ids: 0 skin + kit, 1 hair, 2 dark features (eyes, brows, mouth), 3 eye glint
+const face = (f, x, y0, y1, h, id) => [id === 1 ? 'head' : 'head', f, [-x, y0, id === 1 ? -0.23 : 0.03], [x, y1, 0.16], h, id];
+const FILES = {
+  body: [['body', bodySdf, [-0.62, 0.07, -0.18], [0.62, 1.81, 0.18], 0.0125, 0], ['shoe', shoe, [0.09, -0.02, -0.1], [0.27, 0.17, 0.22], 0.0085, 0],
+    ['hand', hand, [W[0] - 0.13, W[1] - 0.19, -0.07], [W[0] + 0.17, W[1] + 0.06, 0.08], 0.0052, 0],
+    face(eye, 0.052, eyeY - 0.022, eyeY + 0.022, 0.0026, 2), face(glint, 0.046, eyeY - 0.002, eyeY + 0.014, 0.0013, 3), face(brow, 0.06, EY + 0.036, EY + 0.066, 0.0021, 2), face(mouth, 0.032, EY - 0.062, EY - 0.03, 0.0019, 2)],
+  'hair-short': [face(hairShort, 0.125, EY - 0.09, EY + 0.19, 0.0062, 1)],
+  'hair-tail': [face(hairTail, 0.125, EY - 0.12, EY + 0.18, 0.0062, 1)],
+};
+for (const [file, parts] of Object.entries(FILES)) {
+const PO = [], NO = [], SI = [], SW = [], IX = [], ID = [];
+for (const [name, f, lo, hi, h, id] of parts) for (const mir of name === 'shoe' || name === 'hand' ? [1, -1] : [1]) {
   const g = mesh(f, lo, hi, h), base = PO.length / 3;
   for (const p0 of g.pos) {
-    const nn = norm(grad(f, p0)), p = [p0[0] * mir, p0[1], p0[2]];
-    PO.push(...p); NO.push(nn[0] * mir, nn[1], nn[2]);
-    const w = weights(p, name); let q = w.map((x) => Math.round(x[1] * 255)); q[0] += 255 - q.reduce((a, b) => a + b);
+    const nn = norm(grad(f, p0, id > 1 ? 0.0003 : 0.0008)), p = [p0[0] * mir, p0[1], p0[2]];
+    PO.push(...p); NO.push(nn[0] * mir, nn[1], nn[2]); ID.push(id);
+    const w = weights(p, name); const q = w.map((x) => Math.round(x[1] * 255)); q[0] += 255 - q.reduce((a, b) => a + b);
     SI.push(...w.map((x) => x[0])); SW.push(...q);
   }
   for (let i = 0; i < g.tri.length; i += 3) { const [a, b, c] = [g.tri[i], g.tri[i + 1], g.tri[i + 2]]; IX.push(base + a, base + (mir > 0 ? b : c), base + (mir > 0 ? c : b)); }
-  console.log(name, mir, g.pos.length, 'verts');
 }
-// check triangle winding against the normals
-let good = 0; for (let i = 0; i < IX.length; i += 3) { const P = (k) => PO.slice(IX[i + k] * 3, IX[i + k] * 3 + 3), n = cross(sub(P(1), P(0)), sub(P(2), P(0))); if (dot(n, NO.slice(IX[i] * 3, IX[i] * 3 + 3)) > 0) good++; }
-if (good < IX.length / 6) for (let i = 0; i < IX.length; i += 3) [IX[i + 1], IX[i + 2]] = [IX[i + 2], IX[i + 1]];
 const nv = PO.length / 3, ni = IX.length;
 if (nv > 65535) throw new Error('too many vertices for 16-bit indices');
 // layout: [nv, ni] uint32 | pos int16 (0.1 mm... scaled /15000) | normal int8 x4 | skinIndex u8 x4 | skinWeight u8 x4 | index u16
 const buf = Buffer.alloc(8 + nv * 8 + nv * 12 + ni * 2); let o = 0;
 buf.writeUInt32LE(nv, 0); buf.writeUInt32LE(ni, 4); o = 8;
 for (let i = 0; i < nv; i++) { for (let k = 0; k < 3; k++) { buf.writeInt16LE(Math.round(PO[i * 3 + k] * 16000), o); o += 2; } o += 2; }
-for (let i = 0; i < nv; i++) { for (let k = 0; k < 3; k++) buf.writeInt8(Math.round(clamp(NO[i * 3 + k], -1, 1) * 127), o++); o++; }
+for (let i = 0; i < nv; i++) { for (let k = 0; k < 3; k++) buf.writeInt8(Math.round(clamp(NO[i * 3 + k], -1, 1) * 127), o++); buf.writeInt8(ID[i], o++); }
 for (const x of SI) buf.writeUInt8(x, o++);
 for (const x of SW) buf.writeUInt8(x, o++);
 for (const x of IX) { buf.writeUInt16LE(x, o); o += 2; }
-writeFileSync(new URL('../assets/body.bin', import.meta.url), buf);
-console.log({ nv, tris: ni / 3, kb: Math.round(buf.length / 1024), winding: (good / (ni / 3)).toFixed(3) });
+writeFileSync(new URL(`../assets/${file}.bin`, import.meta.url), buf);
+console.log(file, { nv, tris: ni / 3, kb: Math.round(buf.length / 1024) });
+}

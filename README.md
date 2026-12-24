@@ -16,9 +16,10 @@ Learn a dance count by count: beat detection, spoken counts or clicks, a 3D body
 
 ## How the 3D body works
 - `pose.js` reads 33 body points per frame on your device (Google MediaPipe Pose, Apache-2.0).
-- `motion3d.js` fits them to a real body: fixed limb lengths, depth worked out from how long each limb looks in the picture, knees that only bend the right way, and feet that stay planted.
+- `motion3d.js` fits them to a real body: fixed limb lengths, the angle of each limb from the picture, depth worked out from how short it looks across the whole clip, knees that only bend the right way, and feet that stay planted.
 - `human.js` holds the proportions, taken from standard body-measurement tables (Drillis & Contini / Winter).
-- `assets/body.bin` is the body mesh, modelled in code by `tools/build-body.mjs`. No third-party character model is used.
+- `characters.js` draws the figures you can pick: short hair, ponytail, stick figure or wooden doll. All share the same limb lengths.
+- `assets/*.bin` are the body and hair meshes, modelled in code by `tools/build-body.mjs`. No third-party character model is used.
 
 Depth from one camera is always an estimate, so film from about the same angle as the correct form.
 

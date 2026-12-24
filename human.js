@@ -106,6 +106,30 @@ export function fk(D, hipM = [0, 0, 0]) {
 // Any blended / interpolated pose goes through here so limbs never stretch.
 export const rebuild = (P) => fk(dirsOf(P), mid(get(P, 23), get(P, 24)));
 
+// Keeps hands and forearms outside the head and body: a hand can touch the face, never sink into it.
+export function clearBody(D, hipM = [0, 0, 0]) {
+  const shM = mad(hipM, D.spine, SEG.torso), ear = mad(shM, D.neck, SEG.neck), hz = norm(perp(D.headZ, D.headX), [0, 0, 1]);
+  const skull = add(ear, add(mul(cross(hz, D.headX), 0.022), mul(hz, 0.01))), cX = D.shX, cZ = norm(cross(cX, D.spine), [0, 0, 1]);
+  const out = (p, pad) => { // how far this point has to move to be outside
+    let mv = [0, 0, 0]; const d = sub(p, skull), l = V.len(d), r = 0.112 + pad;
+    if (l < r) mv = mul(norm(d, hz), r - l);
+    const q = sub(add(p, mv), hipM), y = dot(q, D.spine), x = dot(q, cX), z = dot(q, cZ), w = 0.15 + pad, dp = 0.1 + pad, k = Math.hypot(x / w, z / dp);
+    if (y > -0.06 && y < SEG.torso + 0.02 && k < 1) { const s = k > 0.05 ? 1 / k - 1 : 0, e = sstep(-0.06, 0.02, y) * sstep(SEG.torso + 0.02, SEG.torso - 0.06, y); mv = add(mv, k > 0.05 ? add(mul(cX, x * s * e), mul(cZ, z * s * e)) : mul(cZ, dp * e)); }
+    return mv;
+  };
+  for (let s = 0; s < 2; s++) {
+    const sh = mad(shM, cX, (s ? -1 : 1) * SEG.shHalf);
+    for (let it = 0; it < 4; it++) {
+      const el = mad(sh, D.uarm[s], SEG.uarm), wr = mad(el, D.farm[s], SEG.farm);
+      const a = out(wr, 0.03), b = out(mad(wr, D.hand[s], 0.09), 0.028), c = out(lerp(el, wr, 0.6), 0.034);
+      const big = [a, b, c].sort((u, v) => V.len(v) - V.len(u))[0]; if (V.len(big) < 0.002) break;
+      const t = ik2(sh, add(wr, mul(big, big === c ? 1.5 : 1.05)), SEG.uarm, SEG.farm, sub(el, lerp(sh, wr, 0.5)));
+      D.uarm[s] = norm(sub(t.mid, sh)); D.farm[s] = norm(sub(t.end, t.mid));
+    }
+  }
+  return D;
+}
+
 // two-bone IK: returns the middle joint and the reachable end point
 export function ik2(a, target, l1, l2, pole) {
   const v = sub(target, a), d = clamp(V.len(v), Math.abs(l1 - l2) + 0.01, (l1 + l2) * 0.9995), n = norm(v, [0, -1, 0]);

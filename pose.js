@@ -178,7 +178,7 @@ export async function capturePoses(video, { fps = 20, kind = 'full', onProgress,
 }
 
 // Fill short gaps (≤0.5 s) and smooth jitter with a small Gaussian.
-function fillAndSmooth(frames, w = [0.06, 0.24, 0.4, 0.24, 0.06]) {
+export function fillAndSmooth(frames, w = [0.06, 0.24, 0.4, 0.24, 0.06]) {
   const n = frames.length;
   // gap fill by linear interpolation
   let i = 0;
